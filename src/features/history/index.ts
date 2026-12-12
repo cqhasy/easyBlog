@@ -1,5 +1,6 @@
 import { listPublications, retryRelease, rollbackPublication } from "../../bridge/releases";
 import type { PublicationOperation, PublicationRecord } from "../../contracts";
+import { renderInkIllustration } from "../../app/ink";
 
 export const historyFeature = "history";
 type HistoryApi = { listPublications: () => Promise<PublicationRecord[]>; retryRelease: (input: { batch_id: string }) => Promise<void>; rollbackPublication: (input: { batch_id: string }) => Promise<string> };
@@ -72,7 +73,7 @@ export function renderRollbackDialog(record: PublicationRecord): string {
   return `<dialog data-rollback-dialog data-batch-id="${batchId}" role="dialog" aria-modal="true" aria-labelledby="rollback-title-${batchId}" aria-describedby="rollback-description-${batchId}"><form method="dialog" class="history-dialog"><header><h2 id="rollback-title-${batchId}">确认回滚发布</h2></header><p class="history-dialog-description" id="rollback-description-${batchId}">将创建并推送一条反向提交，不会改写远程历史。</p><dl class="history-dialog-details"><div><dt>发布目标</dt><dd>${identifier(record.target_id)}</dd></div><div><dt>发布批次</dt><dd>${identifier(record.batch_id)}</dd></div><div><dt>原始提交</dt><dd>${identifier(record.commit_sha)}</dd></div><div><dt>受影响内容</dt><dd>${count} 项内容</dd></div></dl><footer class="history-dialog-actions"><button type="button" class="secondary-button" data-action="cancel-rollback">取消</button><button type="button" class="history-primary-button" data-action="confirm-rollback" data-batch-id="${batchId}">确认回滚</button></footer></form></dialog>`;
 }
 export function renderHistory(records: PublicationRecord[], message = "", expanded = new Set<string>()): string {
-  const timeline = records.length ? records.map((record) => renderEvent(record, expanded)).join("") : `<li class="history-empty">尚无发布记录</li>`;
+  const timeline = records.length ? records.map((record) => renderEvent(record, expanded)).join("") : `<li class="history-empty">${renderInkIllustration("history")}<span>尚无发布记录</span></li>`;
   const objectCount = records.reduce((total, record) => total + (record.operations?.length ?? 0), 0);
   return `<section class="history-page" aria-labelledby="history-title"><header class="history-header"><div><h1 id="history-title">发布历史</h1><p class="history-overview">${records.length} 次发布 <span aria-hidden="true">·</span> ${objectCount} 项内容</p></div><button type="button" class="icon-button" data-action="refresh-history" aria-label="刷新发布历史" title="刷新发布历史"><i data-lucide="refresh-cw" aria-hidden="true"></i></button></header>${message ? `<p class="history-message" role="status" aria-live="polite">${escapeHtml(message)}</p>` : ""}<ol class="history-timeline" aria-label="发布记录时间线">${timeline}</ol>${records.map(renderRollbackDialog).join("")}</section>`;
 }

@@ -324,7 +324,7 @@ describe("application bootstrap", () => {
       await vi.advanceTimersByTimeAsync(2_000);
 
       expect(root.innerHTML).toContain('data-startup-state="authorization-required"');
-      expect(root.innerHTML).toContain("GitHub authorization could not be checked. Please retry.");
+      expect(root.innerHTML).toContain("暂时无法确认 GitHub 授权状态，请重试。");
       controller.dispose();
     } finally {
       vi.useRealTimers();

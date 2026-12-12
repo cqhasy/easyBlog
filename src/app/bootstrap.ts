@@ -3,6 +3,7 @@ import { listChanges, scanScope } from "../bridge/changes";
 import { listScopes } from "../bridge/sources";
 import type { GithubAuthorization, GithubLoginProgress } from "../contracts";
 import { renderAccount } from "../features/account";
+import { renderInkIllustration } from "./ink";
 import { mountDashboard } from "../features/dashboard";
 import { mountChanges } from "../features/changes";
 import { mountChangeReview } from "../features/changes/review";
@@ -39,7 +40,7 @@ export type AppController = {
 };
 
 const browserAuthorizationPollIntervalMs = 2_000;
-const startupBrand = '<div class="startup-brand"><img class="easyblog-mark" src="/easyblog-mark.png" alt="" /><span>EasyBlog</span></div>';
+const startupBrand = `<div class="startup-brand"><img class="easyblog-mark" src="/easyblog-mark.png" alt="" /><span>EasyBlog</span></div>${renderInkIllustration("publish")}`;
 
 function renderStartupSurface(state: StartupState): string {
   if (state.kind === "checking") {
@@ -280,7 +281,7 @@ export function createAppController(
       if (generation !== authorizationGeneration) return;
       transition({
         type: "check-failed",
-        message: "GitHub authorization could not be checked. Please retry.",
+        message: "暂时无法确认 GitHub 授权状态，请重试。",
       });
     }
   };
@@ -310,7 +311,7 @@ export function createAppController(
       if (generation !== authorizationGeneration) return;
       transition({
         type: "login-failed",
-        message: "GitHub authorization could not be checked. Please retry.",
+        message: "暂时无法确认 GitHub 授权状态，请重试。",
       });
     } finally {
       browserAuthorizationCheckInFlight = false;

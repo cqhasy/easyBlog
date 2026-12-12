@@ -2,6 +2,7 @@ import { listChanges, scanScope } from "../../bridge/changes";
 import { listScopes } from "../../bridge/sources";
 import { listTargets } from "../../bridge/targets";
 import type { Change, ChangeKind, ConnectedTarget, ScopeId, ScopeSummary } from "../../contracts";
+import { renderInkIllustration } from "../../app/ink";
 
 export const changesFeature = "changes";
 
@@ -197,12 +198,12 @@ export function renderChanges(state: ChangesState, selected = new Set<string>(),
   const header = `<header class="changes-header"><button type="button" class="back-button changes-back-button" data-action="back-to-dashboard" aria-label="返回 Dashboard" title="返回 Dashboard"><i data-lucide="arrow-left" aria-hidden="true"></i></button><h1 id="changes-title">待发布变更</h1></header>`;
   if (state.status === "loading") return `<section class="changes-page" aria-labelledby="changes-title">${header}<p class="changes-loading" role="status">正在整理待发布内容...</p></section>`;
   if (state.status === "error") return `<section class="changes-page" aria-labelledby="changes-title">${header}<section class="changes-message" role="alert"><strong>暂时无法打开变更清单</strong><p>${escapeHtml(state.message)}</p><button type="button" data-action="retry">重试</button></section></section>`;
-  if (state.status === "needs_scope") return `<section class="changes-page" aria-labelledby="changes-title">${header}<section class="changes-empty"><span class="empty-mark" aria-hidden="true">+</span><h2>先添加一个同步范围</h2><p>范围确定了 easyBlog 要检查哪些内容。</p></section></section>`;
+  if (state.status === "needs_scope") return `<section class="changes-page" aria-labelledby="changes-title">${header}<section class="changes-empty">${renderInkIllustration("publish")}<h2>先添加一个同步范围</h2><p>范围确定了 easyBlog 要检查哪些内容。</p></section></section>`;
 
   const changeCount = state.status === "ready" ? state.changes.length : 0;
   const selectedChanges = state.status === "ready" ? state.changes.filter((change) => selected.has(change.id)) : [];
   const body = state.status === "empty"
-    ? `<section class="changes-empty"><span class="empty-mark" aria-hidden="true">+</span><h2>没有待发布变更</h2><p>上次检测：${escapeHtml(formatScanTime(state.scannedAt))}</p></section>`
+    ? `<section class="changes-empty">${renderInkIllustration("clear")}<h2>没有待发布变更</h2><p>上次检测：${escapeHtml(formatScanTime(state.scannedAt))}</p></section>`
     : (() => {
       const tree = buildChangeTree(state.changes);
       const ids = treeSelectableIds(tree);

@@ -1,3 +1,4 @@
+import { renderInkIllustration } from "../../app/ink";
 import type { Change, ScopeId, ScopeSummary } from "../../contracts";
 
 export type DashboardRowState = "needs_review" | "no_changes" | "unknown";
@@ -164,7 +165,7 @@ export function renderDashboard(
     return '<section class="dashboard-page" aria-labelledby="dashboard-title"><header class="dashboard-header"><h1 id="dashboard-title">Dashboard</h1></header><p class="dashboard-loading" role="status">正在读取来源状态...</p></section>';
   }
   if (state.status === "needs_scope") {
-    return '<section class="dashboard-page" aria-labelledby="dashboard-title"><header class="dashboard-header"><h1 id="dashboard-title">Dashboard</h1></header><section class="dashboard-empty"><h2>先添加一个内容来源</h2><p>添加来源后，Dashboard 会汇总需要评审的变更。</p><button type="button" data-action="open-sources">前往来源</button></section></section>';
+    return '<section class="dashboard-page" aria-labelledby="dashboard-title"><header class="dashboard-header"><h1 id="dashboard-title">Dashboard</h1></header><section class="dashboard-empty">' + renderInkIllustration("publish") + '<h2>先添加一个内容来源</h2><p>添加来源后，Dashboard 会汇总需要评审的变更。</p><button type="button" data-action="open-sources">前往来源</button></section></section>';
   }
   if (state.status === "error") {
     return `<section class="dashboard-page" aria-labelledby="dashboard-title"><header class="dashboard-header"><h1 id="dashboard-title">Dashboard</h1></header><section class="dashboard-message" role="alert"><strong>暂时无法读取来源状态</strong><p>${escapeHtml(state.message)}</p><button type="button" data-action="retry">重试</button></section></section>`;

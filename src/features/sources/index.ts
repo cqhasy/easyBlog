@@ -1,6 +1,7 @@
 import { addSource, getSourceChildren, listScopes, listSources, saveScope, setScopeLifecycle } from "../../bridge/sources";
 import { connectTarget, initializeTarget, inspectTargetConfiguration, listGithubRepositories, listTargets, previewTargetInitialization, refreshGithubRepositoryPermissions, saveTargetConfiguration } from "../../bridge/targets";
 import type { AddSourceInput } from "../../bridge/sources";
+import { renderInkIllustration } from "../../app/ink";
 import type { ConnectedTarget, GithubRepository, InitializationPreview, LayoutCandidate, SaveScopeInput, ScopeLifecycle, ScopeSummary, Source, SourceNodeRef, SourceTreeNode } from "../../contracts";
 
 export const sourcesFeature = "sources";
@@ -359,15 +360,15 @@ export function renderResources(
     return renderResourcesPage(`<div class="sources-error" role="alert"><strong>资源加载失败</strong><span>${escapeHtml(state.message)}</span><button type="button" data-action="retry">重试</button></div>${actionDialog}`);
   }
   if (state.status === "empty") {
-    return renderResourcesPage(`<section class="resource-empty-state"><h2>从一个内容来源开始</h2><p>添加本地目录后，再创建同步范围并连接发布目标。</p></section>${actionDialog}`);
+    return renderResourcesPage(`<section class="resource-empty-state">${renderInkIllustration("publish")}<h2>从一个内容来源开始</h2><p>添加本地目录后，再创建同步范围并连接发布目标。</p></section>${actionDialog}`);
   }
   const resources = resourcesFor(state.sources, state.scopes, state.targets);
   const categoryResources = resourcesForCategory(resources, category);
   const selected = categoryResources.find((resource) => resource.id === selectedResourceId) ?? categoryResources[0];
   const empty = categoryResources.length === 0;
   const emptyDetail = category === "sources"
-    ? '<section class="resource-empty-state"><h2>还没有内容来源</h2><p>添加本地目录后，再创建同步范围。</p><button type="button" class="task-primary-button" data-action="add-source">添加来源</button></section>'
-    : '<section class="resource-empty-state"><h2>还没有发布目标</h2><p>连接 GitHub 仓库后，可将同步范围发布到目标。</p><button type="button" class="secondary-button" data-action="connect-target">连接发布目标</button></section>';
+    ? '<section class="resource-empty-state">' + renderInkIllustration("publish") + '<h2>还没有内容来源</h2><p>添加本地目录后，再创建同步范围。</p><button type="button" class="task-primary-button" data-action="add-source">添加来源</button></section>'
+    : '<section class="resource-empty-state">' + renderInkIllustration("publish") + '<h2>还没有发布目标</h2><p>连接 GitHub 仓库后，可将同步范围发布到目标。</p><button type="button" class="secondary-button" data-action="connect-target">连接发布目标</button></section>';
   return renderResourcesPage(`${state.status === "ready" ? renderResourceTabs(resources, category) : ""}<div class="resource-layout">${renderResourceList(resources, category, selected?.id)}<section class="resource-overview-region" aria-label="资源详情">${empty ? emptyDetail : selected ? renderResourceOverview(selected, state.targets) : ""}</section></div>${actionDialog}`);
 }
 
