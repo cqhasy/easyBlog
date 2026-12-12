@@ -1,79 +1,14 @@
-type Point = [number, number];
+import { seededRandom, stroke } from "./brush";
 
-type WashOptions = {
-  id: string;
-  warp: number;
-  scale: number;
-  rim: number;
-  bloom: number;
-  bloomGain: number;
-  bloomBias: number;
-  seed: number;
-  region?: string;
-};
+type Point = [number, number];
+type Random = () => number;
 
 export type InkIllustration = "publish" | "clear" | "history";
 
-function seeded(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 const n = (value: number) => String(Math.round(value * 10) / 10);
 
-/* A watercolor wash: warp the edge, pool darker pigment along it, and let the
-   body bloom unevenly. Colour-agnostic, so one filter serves every paint. */
-function washFilter(options: WashOptions): string {
-  const region = options.region ?? 'x="-10%" y="-10%" width="120%" height="120%"';
-  return `<filter id="${options.id}" ${region} color-interpolation-filters="sRGB">`
-    + `<feTurbulence type="fractalNoise" baseFrequency="${options.warp}" numOctaves="3" seed="${options.seed}" result="warp"/>`
-    + `<feDisplacementMap in="SourceGraphic" in2="warp" scale="${options.scale}" xChannelSelector="R" yChannelSelector="G" result="shape"/>`
-    + `<feMorphology in="shape" operator="erode" radius="${options.rim}" result="core"/>`
-    + `<feComposite in="shape" in2="core" operator="out" result="rim"/>`
-    + `<feGaussianBlur in="rim" stdDeviation="${n(options.rim * .35)}" result="rimSoft"/>`
-    + `<feColorMatrix in="rimSoft" type="matrix" values=".8 0 0 0 0  0 .74 0 0 0  0 0 .77 0 0  0 0 0 .85 0" result="rimInk"/>`
-    + `<feTurbulence type="fractalNoise" baseFrequency="${options.bloom}" numOctaves="3" seed="${options.seed + 7}" result="bloom"/>`
-    + `<feColorMatrix in="bloom" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  ${options.bloomGain} 0 0 0 ${options.bloomBias}" result="bloomMask"/>`
-    + `<feComposite in="shape" in2="bloomMask" operator="in" result="body"/>`
-    + `<feMerge><feMergeNode in="body"/><feMergeNode in="rimInk"/></feMerge>`
-    + `</filter>`;
-}
-
-/* A pencil or pen line: a slight tremor plus dry-brush gaps. */
-function lineFilter(id: string, scale: number, region: string): string {
-  return `<filter id="${id}" ${region} color-interpolation-filters="sRGB">`
-    + `<feTurbulence type="fractalNoise" baseFrequency=".03" numOctaves="2" seed="21" result="warp"/>`
-    + `<feDisplacementMap in="SourceGraphic" in2="warp" scale="${scale}" xChannelSelector="R" yChannelSelector="G" result="shape"/>`
-    + `<feTurbulence type="fractalNoise" baseFrequency=".75" numOctaves="2" seed="2" result="dry"/>`
-    + `<feColorMatrix in="dry" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1.7 0 0 0 .2" result="dryMask"/>`
-    + `<feComposite in="shape" in2="dryMask" operator="in"/>`
-    + `</filter>`;
-}
-
-export function renderInkFilters(): string {
-  return `<svg class="ink-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs>`
-    + washFilter({ id: "ink-wash", warp: .04, scale: 5, rim: 1.2, bloom: .05, bloomGain: .4, bloomBias: .8, seed: 4 })
-    + washFilter({ id: "ink-sheet", warp: .009, scale: 14, rim: 2.4, bloom: .012, bloomGain: .2, bloomBias: .9, seed: 31, region: 'x="-3%" y="-3%" width="106%" height="106%"' })
-    + lineFilter("ink-line", 4, 'x="-6%" y="-6%" width="112%" height="112%"')
-    + lineFilter("ink-thread", 3, 'x="-500%" y="-2%" width="1100%" height="104%"')
-    + `<filter id="ink-brush" x="-6%" y="-80%" width="112%" height="260%" color-interpolation-filters="sRGB">`
-    + `<feTurbulence type="fractalNoise" baseFrequency=".012 .35" numOctaves="2" seed="7" result="streak"/>`
-    + `<feDisplacementMap in="SourceGraphic" in2="streak" scale="7" xChannelSelector="R" yChannelSelector="G" result="shape"/>`
-    + `<feTurbulence type="fractalNoise" baseFrequency=".015 .9" numOctaves="2" seed="5" result="bristle"/>`
-    + `<feColorMatrix in="bristle" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  2.4 0 0 0 -.15" result="bristleMask"/>`
-    + `<feComposite in="shape" in2="bristleMask" operator="in"/>`
-    + `</filter>`
-    + `</defs></svg>`;
-}
-
 /* An irregular closed wash shape: jittered radii joined by quadratic curves. */
-function blobPath(cx: number, cy: number, radius: number, random: () => number, squash = .8): string {
+function blobPath(cx: number, cy: number, radius: number, random: Random, squash = .8): string {
   const points: Point[] = Array.from({ length: 9 }, (_, i) => {
     const angle = (i / 9) * Math.PI * 2;
     const r = radius * (.86 + random() * .28);
@@ -87,97 +22,116 @@ function blobPath(cx: number, cy: number, radius: number, random: () => number, 
   return `${d} Z`;
 }
 
-/* Lines are plotted point by point with a small hand tremor. */
-function handLine(from: Point, to: Point, random: () => number): string {
-  const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
-  const steps = Math.max(2, Math.round(length / 24));
-  const normalX = -(to[1] - from[1]) / (length || 1);
-  const normalY = (to[0] - from[0]) / (length || 1);
-  let d = `M${n(from[0])} ${n(from[1])}`;
-  for (let step = 1; step <= steps; step += 1) {
-    const t = step / steps;
-    const wobble = step === steps ? 0 : (random() - .5) * .9;
-    d += ` L${n(from[0] + (to[0] - from[0]) * t + normalX * wobble)} ${n(from[1] + (to[1] - from[1]) * t + normalY * wobble)}`;
-  }
-  return d;
-}
-
-/* The backdrop is a quiet desk: warm paper, a few pale washes pooled at the
-   edges, and grain. It carries mood only; anything with meaning belongs in
-   the content as an illustration. */
+/* The backdrop is a quiet desk: xuan paper, two faint washes of pale ink at
+   the far edges, and grain. Anything with meaning belongs in the content. */
 export function renderInkScene(): string {
-  const random = seeded(17);
-  const washes = [
-    blobPath(1460, 980, 420, random, .7),
-    blobPath(1540, 120, 220, random),
-    blobPath(-40, 1010, 260, random, .6),
-  ];
-  const defs = `<defs>`
-    + `<linearGradient id="scene-paper-tone" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbf4ec"/><stop offset="1" stop-color="#f5e3d9"/></linearGradient>`
-    + washFilter({ id: "scene-wash", warp: .005, scale: 30, rim: 3, bloom: .02, bloomGain: .6, bloomBias: .55, seed: 3 })
+  const random = seededRandom(17);
+  const washes = [blobPath(1500, 990, 420, random, .6), blobPath(-60, 1020, 300, random, .55)];
+  return `<svg viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><defs>`
+    + `<linearGradient id="scene-paper-tone" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3efe7"/><stop offset="1" stop-color="#ece6db"/></linearGradient>`
+    + `<filter id="scene-bleed" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".006" numOctaves="3" seed="3" result="warp"/><feDisplacementMap in="SourceGraphic" in2="warp" scale="36" xChannelSelector="R" yChannelSelector="G" result="shape"/><feGaussianBlur in="shape" stdDeviation="14"/></filter>`
     + `<filter id="scene-grain" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">`
-    + `<feTurbulence type="fractalNoise" baseFrequency=".004" numOctaves="3" seed="19" result="broad"/>`
-    + `<feColorMatrix in="broad" type="matrix" values="0 0 0 0 1  0 0 0 0 .97  0 0 0 0 .94  .9 0 0 0 -.36" result="bloom"/>`
     + `<feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="8" result="fine"/>`
-    + `<feColorMatrix in="fine" type="matrix" values="0 0 0 0 .29  0 0 0 0 .17  0 0 0 0 .22  .5 0 0 0 -.2" result="fiber"/>`
-    + `<feMerge><feMergeNode in="bloom"/><feMergeNode in="fiber"/></feMerge>`
-    + `</filter>`
-    + `</defs>`;
-  const paints = ["#f1c4b8", "#f4d2c7", "#f3cfc3"];
-  const washLayer = washes.map((d, i) => `<path d="${d}" fill="${paints[i]}" opacity=".8" filter="url(#scene-wash)"/>`).join("");
-
-  return `<svg viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">`
-    + defs
+    + `<feColorMatrix in="fine" type="matrix" values="0 0 0 0 .17  0 0 0 0 .17  0 0 0 0 .17  .45 0 0 0 -.19"/>`
+    + `</filter></defs>`
     + `<rect width="1600" height="1000" fill="url(#scene-paper-tone)"/>`
-    + washLayer
+    + washes.map((d) => `<path d="${d}" fill="#d9d3c8" opacity=".55" filter="url(#scene-bleed)"/>`).join("")
     + `<rect width="1600" height="1000" filter="url(#scene-grain)"/>`
     + `</svg>`;
 }
 
-function manuscript(x: number, y: number, random: () => number): string {
-  const outline = `M${x} ${y} H${x + 40} L${x + 52} ${y + 12} V${y + 66} H${x} Z`;
-  const rows = [16, 26, 34, 42, 50].map((offset, i) => {
-    const length = i === 0 ? 22 : 30 + random() * 10;
-    return { d: handLine([x + 8, y + offset], [x + 8 + Math.min(length, 36), y + offset], random), title: i === 0 };
+function inkLine(points: Point[], random: Random, size: number, className = "ink-ill-ink"): string {
+  const phase = random() * 6;
+  const pressured = points.map(([x, y], i) => {
+    const t = i / Math.max(1, points.length - 1);
+    return [x, y, Math.max(.15, .75 + .15 * Math.sin(t * 5 + phase) - .4 * t * t)] as [number, number, number];
   });
-  return `<g transform="rotate(-5 ${x + 26} ${y + 33})">`
-    + `<path class="ink-ill-paper" d="${outline}" filter="url(#ink-wash)"/>`
-    + `<g filter="url(#ink-line)"><path class="ink-ill-line" d="${outline} M${x + 40} ${y} V${y + 12} H${x + 52}"/>`
-    + rows.map((row) => `<path class="${row.title ? "ink-ill-accent" : "ink-ill-line ink-ill-fine"}" d="${row.d}"/>`).join("")
-    + `</g></g>`;
+  return `<path class="${className}" d="${stroke(pressured, { size, thinning: .6, taperStart: size, taperEnd: size * 6 })}"/>`;
+}
+
+function segment(from: Point, to: Point, random: Random, size: number, className?: string): string {
+  const steps = Math.max(3, Math.round(Math.hypot(to[0] - from[0], to[1] - from[1]) / 8));
+  const points = Array.from({ length: steps + 1 }, (_, i): Point => {
+    const t = i / steps;
+    return [from[0] + (to[0] - from[0]) * t + (random() - .5) * .5, from[1] + (to[1] - from[1]) * t + (random() - .5) * .5];
+  });
+  return inkLine(points, random, size, className);
+}
+
+function ring(cx: number, cy: number, radius: number, random: Random, className = "ink-ill-ink"): string {
+  const from = random() * Math.PI * 2;
+  const points = Array.from({ length: 20 }, (_, i): Point => {
+    const angle = from + (i / 19) * Math.PI * 2.08;
+    return [cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius];
+  });
+  return `<circle class="ink-ill-paper" cx="${cx}" cy="${cy}" r="${radius}"/>${inkLine(points, random, 2, className)}`;
+}
+
+function seal(cx: number, cy: number, radius: number, random: Random): string {
+  const points = Array.from({ length: 14 }, (_, i): [number, number, number] => {
+    const angle = random() + (i / 13) * Math.PI * 2.1;
+    return [cx + Math.cos(angle) * radius * .4, cy + Math.sin(angle) * radius * .4, .8];
+  });
+  return `<path class="ink-ill-seal" d="${stroke(points, { size: radius * 1.15, thinning: .2 })}"/>`;
+}
+
+/* A sheet of manuscript, tilted, outlined in one brush stroke. */
+function manuscript(x: number, y: number, random: Random): string {
+  const corners: Point[] = [[x, y], [x + 40, y], [x + 52, y + 12], [x + 52, y + 66], [x, y + 66], [x, y + 1]];
+  const outline = `M${corners.map(([px, py]) => `${px} ${py}`).join(" L")} Z`;
+  const edge: Point[] = [];
+  corners.forEach((corner, i) => {
+    const next = corners[(i + 1) % corners.length];
+    for (let step = 0; step < 6; step += 1) edge.push([corner[0] + (next[0] - corner[0]) * step / 6, corner[1] + (next[1] - corner[1]) * step / 6]);
+  });
+  const rows = [16, 26, 34, 42, 50].map((offset, i) => {
+    const length = i === 0 ? 20 : 26 + random() * 10;
+    return segment([x + 8, y + offset], [x + 8 + length, y + offset], random, i === 0 ? 2.6 : 1.6, i === 0 ? "ink-ill-accent" : "ink-ill-pale");
+  });
+  return `<g transform="rotate(-5 ${x + 26} ${y + 33})"><path class="ink-ill-paper" d="${outline}"/>`
+    + inkLine(edge, random, 2.2)
+    + segment([x + 40, y + 1], [x + 40, y + 12], random, 1.6)
+    + segment([x + 40, y + 12], [x + 52, y + 12], random, 1.6)
+    + rows.join("")
+    + `</g>`;
+}
+
+/* Dry-brush dots along a curve: the path a manuscript takes to the repo. */
+function trail(from: Point, control: Point, to: Point, random: Random): string {
+  return Array.from({ length: 8 }, (_, i) => {
+    const t = (i + .5) / 8;
+    const x = (1 - t) ** 2 * from[0] + 2 * (1 - t) * t * control[0] + t ** 2 * to[0];
+    const y = (1 - t) ** 2 * from[1] + 2 * (1 - t) * t * control[1] + t ** 2 * to[1];
+    return `<path class="ink-ill-ink" d="${stroke([[x - 1.6, y, .8], [x + 1.6, y + .4, .5]], { size: 2.6 + random(), thinning: .5 })}"/>`;
+  }).join("");
 }
 
 const illustrations: Record<InkIllustration, () => string> = {
   /* A manuscript travels along an ink trail and lands as a commit. */
   publish: () => {
-    const random = seeded(71);
-    const trail = `M98 70 Q130 46 168 64`;
-    return `<path class="ink-ill-wash" d="${blobPath(64, 70, 54, random)}" filter="url(#ink-wash)"/>`
-      + `<path class="ink-ill-wash ink-ill-faint" d="${blobPath(190, 66, 30, random)}" filter="url(#ink-wash)"/>`
+    const random = seededRandom(71);
+    return `<path class="ink-ill-wash" d="${blobPath(64, 72, 54, random)}"/>`
       + manuscript(36, 36, random)
-      + `<g filter="url(#ink-line)">`
-      + `<path class="ink-ill-trail" d="${trail}"/>`
-      + `<path class="ink-ill-line" d="${handLine([190, 16], [190, 116], random)} M190 98 Q212 92 212 72 Q212 46 190 34"/>`
-      + `<circle class="ink-ill-hollow" cx="190" cy="34" r="5"/><circle class="ink-ill-hollow" cx="190" cy="98" r="5"/><circle class="ink-ill-hollow" cx="212" cy="72" r="4"/>`
-      + `<circle class="ink-ill-dot" cx="190" cy="66" r="7"/>`
-      + `</g>`;
+      + trail([100, 68], [132, 44], [176, 64], random)
+      + segment([190, 14], [190, 118], random, 2.2)
+      + inkLine([[190, 98], [204, 94], [211, 82], [212, 70], [210, 54], [200, 40], [190, 34]], random, 1.8)
+      + ring(190, 34, 5, random) + ring(190, 98, 5, random) + ring(211, 70, 4, random)
+      + seal(190, 66, 8, random);
   },
   /* Everything is already published: a manuscript with a check. */
   clear: () => {
-    const random = seeded(73);
-    return `<path class="ink-ill-wash" d="${blobPath(120, 70, 62, random)}" filter="url(#ink-wash)"/>`
+    const random = seededRandom(73);
+    return `<path class="ink-ill-wash" d="${blobPath(120, 72, 62, random)}"/>`
       + manuscript(94, 34, random)
-      + `<g filter="url(#ink-line)"><path class="ink-ill-check" d="M134 88 L143 97 L162 74"/></g>`;
+      + inkLine([[132, 86], [137, 91], [142, 96], [150, 87], [158, 78], [165, 70]], random, 3.4, "ink-ill-check");
   },
   /* No releases yet: an empty commit line waiting for its first entry. */
   history: () => {
-    const random = seeded(79);
-    return `<path class="ink-ill-wash" d="${blobPath(60, 68, 36, random)}" filter="url(#ink-wash)"/>`
-      + `<g filter="url(#ink-line)">`
-      + `<path class="ink-ill-line" d="${handLine([28, 68], [212, 68], random)}"/>`
-      + `<circle class="ink-ill-dot" cx="60" cy="68" r="7"/>`
-      + `<circle class="ink-ill-hollow ink-ill-pending" cx="120" cy="68" r="5"/><circle class="ink-ill-hollow ink-ill-pending" cx="176" cy="68" r="5"/>`
-      + `</g>`;
+    const random = seededRandom(79);
+    return `<path class="ink-ill-wash" d="${blobPath(64, 70, 40, random)}"/>`
+      + segment([24, 68], [216, 68], random, 2.2)
+      + seal(64, 68, 9, random)
+      + ring(124, 68, 5, random, "ink-ill-pale") + ring(180, 68, 5, random, "ink-ill-pale");
   },
 };
 
@@ -190,6 +144,6 @@ export function mountInkLayer(host: HTMLElement): void {
   const backdrop = document.createElement("div");
   backdrop.className = "ink-backdrop";
   backdrop.setAttribute("aria-hidden", "true");
-  backdrop.innerHTML = renderInkScene() + renderInkFilters();
+  backdrop.innerHTML = renderInkScene();
   host.prepend(backdrop);
 }

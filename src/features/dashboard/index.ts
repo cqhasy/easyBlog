@@ -91,12 +91,6 @@ function statusLabel(state: DashboardRowState): string {
   return "状态未知";
 }
 
-function statusIcon(state: DashboardRowState): string {
-  if (state === "needs_review") return "circle-dot";
-  if (state === "no_changes") return "circle-check";
-  return "circle-x";
-}
-
 function formatCheckedAt(value?: string): string {
   if (!value) return "本会话尚未检查";
   const date = new Date(value);
@@ -121,19 +115,19 @@ function renderSourceRow(row: DashboardRow): string {
     : "";
   const checkSummary = formatCheckedAt(row.checkedAt);
 
-  return `<li class="dashboard-source-row" data-dashboard-status="${row.state}"><span class="dashboard-source-icon" role="img" aria-label="${stateLabel}" title="${stateLabel}"><i data-lucide="${statusIcon(row.state)}" aria-hidden="true"></i></span><div class="dashboard-source-main"><strong>${name}</strong><span>${escapeHtml(sourceType(row.scope))} · ${escapeHtml(checkSummary)}</span></div><span class="dashboard-source-change-count">${escapeHtml(changeSummary)}</span><button type="button" class="icon-button dashboard-source-route" data-action="open-source" data-scope-id="${escapeHtml(row.scope.scope.id)}" aria-label="${routeLabel}" title="${routeLabel}"><i data-lucide="arrow-right"></i></button></li>`;
+  return `<li class="dashboard-source-row" data-dashboard-status="${row.state}"><span class="dashboard-source-mark" role="img" aria-label="${stateLabel}" title="${stateLabel}"></span><div class="dashboard-source-main"><strong>${name}</strong><span>${escapeHtml(sourceType(row.scope))} · ${escapeHtml(checkSummary)}</span></div><span class="dashboard-source-change-count">${escapeHtml(changeSummary)}</span><button type="button" class="icon-button dashboard-source-route" data-action="open-source" data-scope-id="${escapeHtml(row.scope.scope.id)}" aria-label="${routeLabel}" title="${routeLabel}"><i data-lucide="arrow-right"></i></button></li>`;
 }
 
 function renderSummaryRing(rows: DashboardRow[], pendingChanges: number, latestCheck?: string): string {
-  const reviewCount = rows.filter((row) => row.state === "needs_review").length;
-  const clearCount = rows.filter((row) => row.state === "no_changes").length;
-  const total = rows.length || 1;
-  const reviewEnd = Math.round((reviewCount / total) * 360);
-  const clearEnd = reviewEnd + Math.round((clearCount / total) * 360);
-  const checkedCount = reviewCount + clearCount;
+  const checkedCount = rows.filter((row) => row.state !== "unknown").length;
   const label = `${pendingChanges} 项待评审变更，${checkedCount} / ${rows.length} 个来源已检查，最近成功检查：${formatCheckedAt(latestCheck)}`;
 
-  return `<div class="dashboard-summary-ring" role="img" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}" style="--dashboard-review-end:${reviewEnd}deg; --dashboard-clear-end:${clearEnd}deg"><span class="dashboard-summary-value">${pendingChanges}</span><span class="dashboard-summary-label">待评审</span></div>`;
+  return `<div class="dashboard-summary-ring" role="img" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"><span class="dashboard-summary-value">${pendingChanges}</span><span class="dashboard-summary-label">项变更</span></div>`;
+}
+
+function renderTally(rows: DashboardRow[]): string {
+  const counts: [DashboardRowState, string][] = [["needs_review", "待评审"], ["no_changes", "已是最新"], ["unknown", "未检查"]];
+  return `<ul class="dashboard-tally" aria-label="来源状态">${counts.map(([state, label]) => `<li data-dashboard-status="${state}"><span class="dashboard-source-mark" aria-hidden="true"></span>${label}<strong>${rows.filter((row) => row.state === state).length}</strong></li>`).join("")}</ul>`;
 }
 
 function renderReadyDashboard(rows: DashboardRow[], scanning: boolean): string {
@@ -154,7 +148,7 @@ function renderReadyDashboard(rows: DashboardRow[], scanning: boolean): string {
     ? '<p class="dashboard-operation" role="status" aria-live="polite">正在检查所有来源...</p>'
     : "";
 
-  return `<header class="dashboard-header"><h1 id="dashboard-title">Dashboard</h1><button type="button" data-action="check-all" ${scanning ? "disabled" : ""}><i data-lucide="refresh-cw" aria-hidden="true"></i><span>${scanning ? "正在检查..." : "检查全部"}</span></button></header><section class="dashboard-overview" aria-labelledby="dashboard-signal-title"><div class="dashboard-signal"><h2 id="dashboard-signal-title">${signal}</h2>${operation}</div>${renderSummaryRing(rows, pendingChanges, latestCheck)}</section><section class="dashboard-sources" aria-labelledby="dashboard-sources-title"><header><h2 id="dashboard-sources-title">来源</h2><span>${rows.length} 个已启用</span></header><ul>${rows.map(renderSourceRow).join("")}</ul></section>`;
+  return `<header class="dashboard-header"><h1 id="dashboard-title">Dashboard</h1><button type="button" data-action="check-all" ${scanning ? "disabled" : ""}><i data-lucide="refresh-cw" aria-hidden="true"></i><span>${scanning ? "正在检查..." : "检查全部"}</span></button></header><section class="dashboard-overview" aria-labelledby="dashboard-signal-title">${renderSummaryRing(rows, pendingChanges, latestCheck)}<div class="dashboard-signal"><h2 id="dashboard-signal-title">${signal}</h2><p class="dashboard-overview-meta">${latestCheck ? `最近检查 ${escapeHtml(formatCheckedAt(latestCheck))}` : "本会话尚未检查"}</p>${operation}</div>${renderTally(rows)}</section><section class="dashboard-sources" aria-labelledby="dashboard-sources-title"><header><h2 id="dashboard-sources-title">来源</h2><span>${rows.length} 个已启用</span></header><ul>${rows.map(renderSourceRow).join("")}</ul></section>`;
 }
 
 export function renderDashboard(
