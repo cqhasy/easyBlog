@@ -1,8 +1,7 @@
 .feishu-picker {
-  background: var(--surface);
+  background: var(--paper-grain), var(--surface-raised);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  box-shadow: 0 20px 70px #18181b33;
+  border-radius: var(--radius-panel);
   color: var(--text);
   max-height: calc(100vh - 36px);
   max-width: calc(100vw - 32px);
@@ -11,14 +10,14 @@
   padding: 0;
   width: 700px;
 }
-.feishu-picker::backdrop { background: #18181b66; overflow: hidden; overscroll-behavior: contain; }
-.feishu-picker :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.feishu-picker::backdrop { background: var(--scrim); overflow: hidden; overscroll-behavior: contain; }
+.feishu-picker :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .feishu-picker-header { align-items: center; border-bottom: 1px solid var(--border); display: grid; gap: 12px; grid-template-columns: 36px minmax(0, 1fr) 32px; padding: 16px 20px; }
-.feishu-picker-mark, .feishu-picker-item-icon { align-items: center; background: var(--accent-soft); border-radius: 8px; color: var(--accent); display: flex; flex: none; height: 36px; justify-content: center; width: 36px; }
+.feishu-picker-mark, .feishu-picker-item-icon { align-items: center; background: var(--surface-sunk); border-radius: 8px; color: var(--accent); display: flex; flex: none; height: 36px; justify-content: center; width: 36px; }
 .feishu-picker-mark svg, .feishu-picker-quiet svg, .feishu-picker-item-icon svg, .feishu-picker-tick svg { height: 16px; width: 16px; }
-.feishu-picker-header h2 { font-size: 17px; margin: 0 0 3px; }
-.feishu-picker-header p { color: var(--muted); font-size: 12px; margin: 0; }
-.feishu-picker .feishu-picker-quiet { background: transparent; border: 1px solid transparent; color: var(--muted); font-size: 12px; font-weight: 600; gap: 7px; min-height: 32px; padding: 0 7px; }
+.feishu-picker-header h2 { font-family: var(--font-display); font-size: var(--text-heading); font-weight: 400; margin: 0 0 3px; }
+.feishu-picker-header p { color: var(--muted); font-size: var(--text-caption); margin: 0; }
+.feishu-picker .feishu-picker-quiet { --ink-shape: none; --btn-fg: var(--muted); --btn-fg-hover: var(--text); background: transparent; border: 1px solid transparent; color: var(--muted); font-size: var(--text-caption); font-weight: 600; gap: 7px; min-height: 32px; padding: 0 7px; }
 .feishu-picker .feishu-picker-quiet:hover { background: var(--surface-muted); color: var(--text); }
 .feishu-picker-close { width: 32px; }
 .feishu-picker-form, .feishu-picker-main { min-width: 0; }
@@ -26,17 +25,17 @@
 .feishu-picker-places { align-content: start; background: var(--surface-muted); border-right: 1px solid var(--border); display: grid; gap: 4px; min-width: 0; padding: 15px 10px; }
 .feishu-picker-caption { color: var(--muted); font-size: 11px; font-weight: 650; margin: 0 8px 4px; }
 .feishu-picker .feishu-picker-place { justify-content: start; min-height: 34px; padding-inline: 8px; text-align: start; }
-.feishu-picker .feishu-picker-place[aria-current] { background: var(--accent-soft); border-inline-start: 2px solid var(--accent); color: var(--accent); font-weight: 700; padding-inline-start: 7px; }
+.feishu-picker .feishu-picker-place[aria-current] { background: var(--surface-sunk); border-inline-start: 2px solid var(--seal); color: var(--accent); font-weight: 700; padding-inline-start: 7px; }
 .feishu-picker-main { display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .feishu-picker-toolbar { align-items: center; border-bottom: 1px solid var(--border); display: flex; gap: 8px; justify-content: space-between; min-height: 47px; min-width: 0; padding: 5px 14px; }
-.feishu-picker-toolbar > strong { font-size: 13px; }
+.feishu-picker-toolbar > strong { font-size: var(--text-small); }
 .feishu-picker-link { flex: none; white-space: nowrap; }
 .feishu-picker-crumbs { min-width: 0; }
 .feishu-picker-crumbs ol { align-items: center; display: flex; gap: 3px; list-style: none; margin: 0; padding: 0; }
 .feishu-picker-crumbs li { align-items: center; display: flex; min-width: 0; }
 .feishu-picker-crumbs li > svg { color: var(--muted); flex: none; height: 12px; width: 12px; }
 .feishu-picker-crumbs [title] { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.feishu-picker-crumbs [aria-current] { font-size: 12px; font-weight: 700; padding-inline: 5px; }
+.feishu-picker-crumbs [aria-current] { font-size: var(--text-caption); font-weight: 700; padding-inline: 5px; }
 .feishu-picker-content { min-height: 0; overflow: auto; padding: 7px 14px; }
 .feishu-picker-content:focus-visible { outline-offset: -2px; }
 .feishu-picker-fieldset { border: 0; margin: 0; min-width: 0; padding: 0; }
@@ -44,8 +43,8 @@
 .feishu-picker-row { align-items: stretch; border-radius: 7px; display: flex; gap: 2px; min-height: 42px; }
 .feishu-picker-row + .feishu-picker-row { margin-top: 2px; }
 .feishu-picker-row:hover { background: var(--surface-muted); }
-.feishu-picker-row[data-selected] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--border-strong); }
-.feishu-picker-choice, .feishu-picker .feishu-picker-enter { align-items: center; color: var(--text); display: flex; flex: 1; font-size: 13px; font-weight: 560; gap: 9px; justify-content: start; min-width: 0; padding: 5px 7px; text-align: start; }
+.feishu-picker-row[data-selected] { background: var(--surface-sunk); box-shadow: inset 0 0 0 1px var(--ink-faint); }
+.feishu-picker-choice, .feishu-picker .feishu-picker-enter { align-items: center; color: var(--text); display: flex; flex: 1; font-size: var(--text-small); font-weight: 560; gap: 9px; justify-content: start; min-width: 0; padding: 5px 7px; text-align: start; }
 .feishu-picker-choice { border-radius: 7px; cursor: pointer; position: relative; }
 .feishu-picker-choice.is-added { color: var(--muted); cursor: default; }
 .feishu-picker-choice input:focus-visible ~ .feishu-picker-item-title { text-decoration: underline; text-underline-offset: 3px; }
@@ -57,19 +56,16 @@
 .feishu-picker-expand { align-self: center; flex: none; margin-inline-end: 3px; width: 32px; }
 .feishu-picker-state { align-items: center; color: var(--muted); display: flex; flex-direction: column; gap: 8px; justify-content: center; min-height: 175px; padding: 22px; text-align: center; }
 .feishu-picker-state > svg { color: var(--accent); height: 22px; width: 22px; }
-.feishu-picker-state strong { color: var(--text); font-size: 13px; }
-.feishu-picker-state p { font-size: 12px; line-height: 1.5; margin: 0; }
-.feishu-picker-state button, .feishu-picker-footer button { font-size: 12px; }
+.feishu-picker-state strong { color: var(--text); font-size: var(--text-small); }
+.feishu-picker-state p { font-size: var(--text-caption); line-height: 1.5; margin: 0; }
+.feishu-picker-state button, .feishu-picker-footer button { font-size: var(--text-caption); }
 .feishu-picker-more { margin-top: 5px; }
 .feishu-picker-link-fields, .feishu-picker-auth-content { display: grid; gap: 14px; padding: 12px 5px; }
 .feishu-picker-link-fields input { width: 100%; }
 .feishu-picker-auth-content { padding: 16px 20px; }
 .feishu-picker-footer { align-items: center; border-top: 1px solid var(--border); display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) auto auto; padding: 11px 20px; }
-.feishu-picker-footer [data-picker-summary] { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.feishu-picker-footer button[type="submit"] { background: var(--accent); border-color: var(--accent); }
-.feishu-picker-footer button[type="submit"]:hover { background: var(--accent-strong); }
-.feishu-picker-footer button[type="submit"]:disabled { background: var(--surface-muted); border-color: var(--border); color: var(--muted); cursor: default; opacity: 1; }
-.feishu-picker-message { color: var(--text); font-size: 12px; grid-column: 1 / -1; grid-row: 1; margin: 0; }
+.feishu-picker-footer [data-picker-summary] { color: var(--muted); font-size: var(--text-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feishu-picker-message { color: var(--text); font-size: var(--text-caption); grid-column: 1 / -1; grid-row: 1; margin: 0; }
 @media (max-width: 520px) {
   .feishu-picker-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .feishu-picker-places { border-bottom: 1px solid var(--border); border-right: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 5px; }

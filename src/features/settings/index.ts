@@ -12,7 +12,6 @@ export function renderSettings(feishu: FeishuSettings = { checking: true, starti
   const message = feishuAuthorizationMessage(feishu);
   return `<section class="settings-page" aria-labelledby="settings-title">
     <header>
-      <p class="eyebrow">应用设置</p>
       <h1 id="settings-title">设置</h1>
     </header>
     <dl class="settings-rows">

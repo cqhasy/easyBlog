@@ -2,6 +2,7 @@ import { openFeishuSourcePicker, type SourcePickerApi } from "../feishu/source-p
 import { browseFeishuSources, addFeishuSource, feishuAuthorizationStatus, startFeishuAuthorization, addSource, getSourceChildren, listScopes, listSources, saveScope, setScopeLifecycle } from "../../bridge/sources";
 import { connectTarget, initializeTarget, inspectTargetConfiguration, listGithubRepositories, listTargets, previewTargetInitialization, refreshGithubRepositoryPermissions, saveTargetConfiguration } from "../../bridge/targets";
 import type { AddSourceInput } from "../../bridge/sources";
+import { renderInkIllustration } from "../../app/ink";
 import type { ConnectedTarget, GithubRepository, InitializationPreview, LayoutCandidate, SaveScopeInput, ScopeLifecycle, ScopeSummary, Source, SourceNodeRef, SourceTreeNode } from "../../contracts";
 
 export const sourcesFeature = "sources";
@@ -286,21 +287,19 @@ function renderSourceOverview(
 ): string {
   const visibleScopes = resource.scopes.filter((summary) => summary.scope.lifecycle !== "deleted");
   const state = sourceStatusLabel(resource.scopes);
-  const sourceId = escapeHtml(resource.source.id);
-  const current = visibleScopes.find((summary) => summary.scope.lifecycle === "active") ?? visibleScopes[0];
-  return `<section class="resource-overview" aria-labelledby="resource-title">
-    <header class="resource-overview-header">
-      <div class="resource-overview-heading"><p class="eyebrow">内容来源</p><h2 id="resource-title">${escapeHtml(resource.source.name)}</h2><p>${escapeHtml(formatSourcePath(resource.source.path))} · ${sourceType(resource.source)}</p></div>
-      <div class="resource-overview-actions"><button type="button" class="secondary-button resource-edit-source-button" data-action="edit-source" data-source-id="${sourceId}" ${current ? `data-scope-id="${escapeHtml(current.scope.id)}"` : ""}><i data-lucide="${current ? "pencil" : "plus"}"></i><span>${current ? "编辑同步范围" : "配置同步范围"}</span></button></div>
-    </header>
-    <dl class="resource-facts resource-facts-source"><div><dt>来源类型</dt><dd>${sourceType(resource.source)}</dd></div><div><dt>最近更新</dt><dd>${escapeHtml(latestScopeUpdate(resource.scopes))}</dd></div><div><dt>同步状态</dt><dd><span class="resource-fact-status fact-state-${resourceStateClass(state)}">${escapeHtml(state)}</span></dd></div></dl>
-    <section class="resource-summary"><div class="resource-section-heading"><div><h3>同步范围</h3><p>${visibleScopes.length} 个范围${resource.source.type === "feishu_wiki_node" ? " · 一个范围可同步多篇文档" : ""}</p></div>${current ? `<button type="button" class="text-action" data-action="edit-source" data-source-id="${sourceId}"><i data-lucide="plus"></i>新建范围</button>` : ""}</div>${renderScopeRows(resource, targets)}</section>
-  </section>`;
+  return `<section class="resource-overview" aria-labelledby="resource-title"><header class="resource-overview-header"><div class="resource-overview-heading"><h2 id="resource-title">${escapeHtml(resource.source.name)}</h2><p>${escapeHtml(formatSourcePath(resource.source.path))}${resource.source.type === "local_directory" ? "" : ` · ${sourceType(resource.source)}`}</p></div><div class="resource-overview-actions"><button type="button" class="secondary-button resource-edit-source-button" data-action="edit-source" data-source-id="${escapeHtml(resource.source.id)}"><i data-lucide="plus"></i><span>新建范围</span></button></div></header><dl class="resource-facts resource-facts-source"><div><dt>同步状态</dt><dd><span class="resource-fact-status fact-state-${resourceStateClass(state)}">${escapeHtml(state)}</span></dd></div><div><dt>最近更新</dt><dd>${escapeHtml(latestScopeUpdate(resource.scopes))}</dd></div></dl><section class="resource-summary"><div class="resource-section-heading"><h3>同步范围</h3><span>${visibleScopes.length}</span></div>${renderScopeRows(resource, targets)}</section></section>`;
+}
+
+function renderTargetConfiguration(target: ConnectedTarget): string {
+  if (!target.adapter) return '<p class="resource-note">尚未选择发布适配器</p>';
+  const adapter = target.adapter === "astro_content" ? "Astro 内容集合" : "GitHub Pages";
+  return `<dl class="resource-facts resource-config"><div><dt>适配器</dt><dd>${adapter}</dd></div><div><dt>文章目录</dt><dd><code>${escapeHtml(target.layout.posts_directory)}</code></dd></div><div><dt>资源目录</dt><dd><code>${escapeHtml(target.layout.resources_directory)}</code></dd></div></dl>`;
 }
 
 function renderTargetOverview(resource: Extract<SourceResource, { kind: "target" }>): string {
   const target = resource.target;
-  return `<section class="resource-overview" aria-labelledby="resource-title"><header class="resource-overview-header"><div class="resource-overview-heading"><p class="eyebrow">发布目标</p><h2 id="resource-title">${escapeHtml(target.repository)}</h2><p>${escapeHtml(target.default_branch)} · ${target.visibility === "private" ? "私有仓库" : "公开仓库"}</p></div><div class="resource-overview-actions"><button type="button" class="secondary-button resource-new-scope-button" data-action="edit-target" data-target-id="${escapeHtml(target.id)}">编辑目标</button></div></header><dl class="resource-facts"><div><dt>目标类型</dt><dd>GitHub 仓库</dd></div><div><dt>默认分支</dt><dd>${escapeHtml(target.default_branch)}</dd></div></dl><section class="resource-summary"><div class="resource-section-heading"><h3>发布配置</h3></div><p class="resource-note">${target.adapter === "astro_content" ? "Astro 内容集合" : target.adapter === "github_pages" ? "GitHub Pages" : "尚未选择发布适配器"}</p></section></section>`;
+  const state = targetStatusLabel(target);
+  return `<section class="resource-overview" aria-labelledby="resource-title"><header class="resource-overview-header"><div class="resource-overview-heading"><h2 id="resource-title">${escapeHtml(target.repository)}</h2><p>${escapeHtml(target.default_branch)} · ${target.visibility === "private" ? "私有仓库" : "公开仓库"}</p></div><div class="resource-overview-actions"><button type="button" class="secondary-button resource-edit-target-button" data-action="edit-target" data-target-id="${escapeHtml(target.id)}"><i data-lucide="pencil"></i><span>编辑目标</span></button></div></header><dl class="resource-facts"><div><dt>状态</dt><dd><span class="resource-fact-status fact-state-${resourceStateClass(state)}">${escapeHtml(state)}</span></dd></div><div><dt>已绑定</dt><dd>${resource.boundScopeCount} 个同步范围</dd></div></dl><section class="resource-summary"><div class="resource-section-heading"><h3>发布配置</h3></div>${renderTargetConfiguration(target)}</section></section>`;
 }
 
 export function renderResourceOverview(resource: SourceResource, targets: ConnectedTarget[] = []): string {
@@ -328,7 +327,7 @@ function renderResourceList(resources: SourceResource[], category: ResourceCateg
   };
   const emptyMessage = category === "sources" ? "尚未添加内容来源" : "尚未连接发布目标";
   const heading = category === "sources" ? "内容来源" : "发布目标";
-  return `<nav class="resource-list-nav" aria-label="${heading}列表"><section><div class="resource-list-heading"><h2>${heading}</h2></div>${items.length ? `<ul>${items.map(renderItem).join("")}</ul>` : `<p class="resource-list-empty">${emptyMessage}</p>`}</section></nav>`;
+  return `<nav class="resource-list-nav" aria-label="${heading}列表"><section>${items.length ? `<ul>${items.map(renderItem).join("")}</ul>` : `<p class="resource-list-empty">${emptyMessage}</p>`}</section></nav>`;
 }
 
 function renderActionDialog(
@@ -339,19 +338,19 @@ function renderActionDialog(
   loadingRepositories: boolean,
 ): string {
   if (panel === "add-source") {
-    return `<dialog class="resource-action-dialog" data-resource-action-dialog aria-labelledby="add-source-title"><form id="add-source-form" class="resource-dialog-form"><header class="resource-dialog-header"><span class="resource-dialog-icon" aria-hidden="true"><i data-lucide="folder-plus"></i></span><div><p class="eyebrow">内容来源</p><h2 id="add-source-title">添加内容来源</h2></div><button type="button" class="icon-button resource-dialog-close" data-action="close-resource-action" aria-label="关闭添加内容来源" title="关闭"><i data-lucide="x"></i></button></header><div class="resource-dialog-body"><label class="resource-dialog-field"><span>目录路径</span><input name="path" required autocomplete="off" placeholder="例如：/Users/you/Documents/blog 或 C:\\Users\\you\\Documents\\blog…" /></label><label class="resource-dialog-field"><span>显示名称 <small>可选</small></span><input name="name" autocomplete="off" placeholder="留空时使用目录名…" /></label>${message ? `<p class="resource-message" role="status" aria-live="polite">${escapeHtml(message)}</p>` : ""}</div><footer class="resource-dialog-actions"><button type="button" class="secondary-button" data-action="show-feishu-source">飞书文档或知识库</button><button type="submit" class="task-primary-button"><i data-lucide="plus"></i><span>添加来源</span></button></footer></form></dialog>`;
+    return `<dialog class="resource-action-dialog" data-resource-action-dialog aria-labelledby="add-source-title"><form id="add-source-form" class="resource-dialog-form"><header class="resource-dialog-header"><span class="resource-dialog-icon" aria-hidden="true"><i data-lucide="folder-plus"></i></span><h2 id="add-source-title">添加内容来源</h2><button type="button" class="icon-button resource-dialog-close" data-action="close-resource-action" aria-label="关闭添加内容来源" title="关闭"><i data-lucide="x"></i></button></header><div class="resource-dialog-body"><label class="resource-dialog-field"><span>目录路径</span><input name="path" required autocomplete="off" placeholder="例如：/Users/you/Documents/blog 或 C:\\Users\\you\\Documents\\blog…" /></label><label class="resource-dialog-field"><span>显示名称 <small>可选</small></span><input name="name" autocomplete="off" placeholder="留空时使用目录名…" /></label>${message ? `<p class="resource-message" role="status" aria-live="polite">${escapeHtml(message)}</p>` : ""}</div><footer class="resource-dialog-actions"><button type="button" class="secondary-button" data-action="show-feishu-source">飞书文档或知识库</button><button type="submit" class="task-primary-button"><i data-lucide="plus"></i><span>添加来源</span></button></footer></form></dialog>`;
   }
   if (panel === "connect-target") {
     const options = repositories.length
       ? repositories.map((repository) => `<option value="${escapeHtml(repository.repository)}" ${repository.repository === selectedRepository ? "selected" : ""}>${escapeHtml(repository.repository)} · ${repository.visibility === "private" ? "私有" : "公开"} · ${escapeHtml(repository.default_branch)}</option>`).join("")
       : '<option value="">没有可连接的仓库</option>';
-    return `<dialog class="resource-action-dialog" data-resource-action-dialog aria-labelledby="connect-target-title"><form id="connect-target-form" class="resource-dialog-form"><header class="resource-dialog-header"><span class="resource-dialog-icon resource-dialog-icon-target" aria-hidden="true"><i data-lucide="git-branch"></i></span><div><p class="eyebrow">发布目标</p><h2 id="connect-target-title">连接 GitHub 目标</h2></div><button type="button" class="icon-button resource-dialog-close" data-action="close-resource-action" aria-label="关闭连接 GitHub 目标" title="关闭"><i data-lucide="x"></i></button></header><div class="resource-dialog-body"><div class="resource-dialog-field"><div class="resource-dialog-field-header"><label for="target-repository">GitHub 仓库</label><button type="button" class="icon-button resource-repository-refresh" data-action="refresh-repositories" ${loadingRepositories ? "disabled" : ""} aria-label="刷新可连接的 GitHub 仓库" title="刷新仓库"><i data-lucide="refresh-cw"></i></button></div><select id="target-repository" name="repository" ${loadingRepositories ? "disabled" : ""}>${options}</select></div>${message ? `<p class="resource-message" role="status" aria-live="polite">${escapeHtml(message)}</p>` : ""}</div><footer class="resource-dialog-actions"><button type="button" class="secondary-button" data-action="close-resource-action">取消</button><button type="submit" class="task-primary-button" ${selectedRepository ? "" : "disabled"}><i data-lucide="link"></i><span>连接目标</span></button></footer></form></dialog>`;
+    return `<dialog class="resource-action-dialog" data-resource-action-dialog aria-labelledby="connect-target-title"><form id="connect-target-form" class="resource-dialog-form"><header class="resource-dialog-header"><span class="resource-dialog-icon resource-dialog-icon-target" aria-hidden="true"><i data-lucide="git-branch"></i></span><h2 id="connect-target-title">连接 GitHub 目标</h2><button type="button" class="icon-button resource-dialog-close" data-action="close-resource-action" aria-label="关闭连接 GitHub 目标" title="关闭"><i data-lucide="x"></i></button></header><div class="resource-dialog-body"><div class="resource-dialog-field"><div class="resource-dialog-field-header"><label for="target-repository">GitHub 仓库</label><button type="button" class="icon-button resource-repository-refresh" data-action="refresh-repositories" ${loadingRepositories ? "disabled" : ""} aria-label="刷新可连接的 GitHub 仓库" title="刷新仓库"><i data-lucide="refresh-cw"></i></button></div><select id="target-repository" name="repository" ${loadingRepositories ? "disabled" : ""}>${options}</select></div>${message ? `<p class="resource-message" role="status" aria-live="polite">${escapeHtml(message)}</p>` : ""}</div><footer class="resource-dialog-actions"><button type="button" class="secondary-button" data-action="close-resource-action">取消</button><button type="submit" class="task-primary-button" ${selectedRepository ? "" : "disabled"}><i data-lucide="link"></i><span>连接目标</span></button></footer></form></dialog>`;
   }
   return "";
 }
 
 function renderResourcesHeader(): string {
-  return `<header class="workspace-header resource-intro"><div><p class="eyebrow">内容资源</p><h1 id="sources-title">内容来源</h1><p class="sources-subtitle">管理内容来源、同步范围和 GitHub 发布目标。</p></div><div class="resource-header-actions"><button type="button" class="task-primary-button resource-add-button" data-action="add-source">添加内容来源</button><button type="button" class="secondary-button resource-connect-button" data-action="connect-target">连接 GitHub 目标</button></div></header>`;
+  return `<header class="workspace-header resource-intro"><h1 id="sources-title">内容来源</h1><div class="resource-header-actions"><button type="button" class="task-primary-button resource-add-button" data-action="add-source"><i data-lucide="plus"></i><span>添加内容来源</span></button><button type="button" class="secondary-button resource-connect-button" data-action="connect-target"><i data-lucide="link"></i><span>连接 GitHub 目标</span></button></div></header>`;
 }
 
 function renderResourcesPage(content: string): string {
@@ -376,15 +375,15 @@ export function renderResources(
     return renderResourcesPage(`<div class="sources-error" role="alert"><strong>资源加载失败</strong><span>${escapeHtml(state.message)}</span><button type="button" data-action="retry">重试</button></div>${actionDialog}`);
   }
   if (state.status === "empty") {
-    return renderResourcesPage(`<section class="resource-empty-state"><h2>从一个内容来源开始</h2><p>添加本地目录或飞书来源后，再创建同步范围并连接发布目标。</p></section>${actionDialog}`);
+    return renderResourcesPage(`<section class="resource-empty-state">${renderInkIllustration("publish")}<h2>从一个内容来源开始</h2><p>添加本地目录或飞书来源后，再创建同步范围并连接发布目标。</p></section>${actionDialog}`);
   }
   const resources = resourcesFor(state.sources, state.scopes, state.targets);
   const categoryResources = resourcesForCategory(resources, category);
   const selected = categoryResources.find((resource) => resource.id === selectedResourceId) ?? categoryResources[0];
   const empty = categoryResources.length === 0;
   const emptyDetail = category === "sources"
-    ? '<section class="resource-empty-state"><h2>还没有内容来源</h2><p>添加本地目录或飞书来源后，再创建同步范围。</p><button type="button" class="task-primary-button" data-action="add-source">添加来源</button></section>'
-    : '<section class="resource-empty-state"><h2>还没有发布目标</h2><p>连接 GitHub 仓库后，可将同步范围发布到目标。</p><button type="button" class="secondary-button" data-action="connect-target">连接发布目标</button></section>';
+    ? '<section class="resource-empty-state">' + renderInkIllustration("publish") + '<h2>还没有内容来源</h2><p>添加本地目录或飞书来源后，再创建同步范围。</p><button type="button" class="task-primary-button" data-action="add-source">添加来源</button></section>'
+    : '<section class="resource-empty-state">' + renderInkIllustration("publish") + '<h2>还没有发布目标</h2><p>连接 GitHub 仓库后，可将同步范围发布到目标。</p><button type="button" class="secondary-button" data-action="connect-target">连接发布目标</button></section>';
   return renderResourcesPage(`${state.status === "ready" ? renderResourceTabs(resources, category) : ""}<div class="resource-layout">${renderResourceList(resources, category, selected?.id)}<section class="resource-overview-region" aria-label="资源详情">${empty ? emptyDetail : selected ? renderResourceOverview(selected, state.targets) : ""}</section></div>${actionDialog}`);
 }
 
