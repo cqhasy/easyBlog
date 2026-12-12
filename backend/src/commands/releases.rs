@@ -32,6 +32,7 @@ pub async fn active_release_preview(
     let changes = state.changes.clone();
     let ledger = state.ledger.clone();
     let targets = state.targets.clone();
+    let auth = state.feishu.clone();
     tauri::async_runtime::spawn_blocking(move || {
         actions::github_auth::require_ready()?;
         let target = target_for_scope(&scopes, &targets, &input.scope_id)?;
@@ -44,6 +45,7 @@ pub async fn active_release_preview(
                 scope_id: input.scope_id,
                 target,
             },
+            &auth,
         )
     })
     .await
@@ -60,6 +62,7 @@ pub async fn preview_release(
     let changes = state.changes.clone();
     let ledger = state.ledger.clone();
     let targets = state.targets.clone();
+    let auth = state.feishu.clone();
     tauri::async_runtime::spawn_blocking(move || {
         actions::github_auth::require_ready()?;
         let target = target_for_scope(&scopes, &targets, &input.scope_id)?;
@@ -73,6 +76,7 @@ pub async fn preview_release(
                 target,
                 change_ids: input.change_ids,
             },
+            &auth,
         )
     })
     .await
@@ -120,6 +124,7 @@ pub async fn publish_release(
     let ledger = state.ledger.clone();
     let publications = state.publications.clone();
     let targets = state.targets.clone();
+    let auth = state.feishu.clone();
     tauri::async_runtime::spawn_blocking(move || {
         actions::github_auth::require_ready()?;
         let batch = ledger
@@ -145,6 +150,7 @@ pub async fn publish_release(
             actions::publish_release::PublishReleaseInput {
                 batch_id: input.batch_id,
             },
+            &auth,
         )
     })
     .await

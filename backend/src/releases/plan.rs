@@ -11,6 +11,7 @@ pub struct ReleasePlan {
     pub batch: ReleaseBatch,
     pub status: ReleasePreviewStatus,
     pub needs_configuration: bool,
+    pub warnings: std::collections::BTreeMap<String, Vec<String>>,
     pub diffs: Vec<FileDiff>,
 }
 
@@ -65,6 +66,7 @@ impl ReleasePlan {
             batch,
             status: ReleasePreviewStatus::AwaitingConfirmation,
             needs_configuration,
+            warnings: Default::default(),
             diffs,
         })
     }

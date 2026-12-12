@@ -3,6 +3,7 @@ import { listScopes } from "../../bridge/sources";
 import { listTargets } from "../../bridge/targets";
 import type { Change, ChangeKind, ConnectedTarget, ScopeId, ScopeSummary } from "../../contracts";
 import { renderInkIllustration } from "../../app/ink";
+import type { ReviewContext } from "./review";
 
 export const changesFeature = "changes";
 
@@ -14,11 +15,7 @@ export type ChangesApi = {
 };
 
 export type ChangesNavigation = {
-  openReview: (context: {
-    scopeId: ScopeId;
-    selectedChangeIds: string[];
-    activeChangeId: string;
-  }) => void;
+  openReview: (context: ReviewContext) => void;
   openSources: () => void;
   backToDashboard: () => void;
 };
@@ -60,7 +57,12 @@ export function selectableChanges(changes: Change[]): Change[] {
   return changes.filter((change) => change.kind !== "blocked");
 }
 
-export function defaultSelectedChanges(changes: Change[]): Change[] {
+function isFeishuScope(scope: ScopeSummary): boolean {
+  return scope.scope.selections.some(({ node }) => node.kind === "feishu_document" || node.kind === "feishu_wiki_node");
+}
+
+export function defaultSelectedChanges(changes: Change[], scope?: ScopeSummary): Change[] {
+  if (scope && isFeishuScope(scope)) return [];
   return selectableChanges(changes).filter((change) => change.kind !== "deleted" && change.selected);
 }
 
@@ -152,14 +154,14 @@ function fileDisplayName(sourcePath: string): string {
   return fileName.replace(/\.md$/i, "") || fileName;
 }
 
-function renderChangeRow(change: Change, checked: boolean, depth: number): string {
+function renderChangeRow(change: Change, checked: boolean, depth: number, feishu: boolean): string {
   const disabled = change.kind === "blocked" ? "disabled" : "";
   const selection = checked ? "checked" : "";
-  const fileName = fileDisplayName(change.source_path);
+  const fileName = feishu && change.title ? change.title : fileDisplayName(change.source_path);
   const articleTitle = change.title && change.title !== fileName ? change.title : "";
   const review = change.kind === "blocked"
     ? `<span class="change-unavailable">不可用</span>`
-    : `<button type="button" class="change-review-button" data-action="open-review" data-change-id="${escapeHtml(change.id)}" aria-label="评审 ${escapeHtml(fileName)}">评审</button>`;
+    : `<button type="button" class="change-review-button" data-action="open-single-review" data-change-id="${escapeHtml(change.id)}" aria-label="仅评审此项：${escapeHtml(fileName)}">仅评审此项</button>`;
   const articleTitleMarkup = articleTitle ? `<span class="change-article-title">${escapeHtml(articleTitle)}</span>` : "";
   // The name is the checkbox's label, so the wide part of the row toggles it.
   const inputId = `change-select-${escapeHtml(change.id)}`;
@@ -183,11 +185,11 @@ function treeSelectionIds(value: string | undefined): string[] {
   }
 }
 
-function renderChangeTree(nodes: ChangeTreeNode[], selected: Set<string>, collapsed: Set<string>, depth = 0): string {
+function renderChangeTree(nodes: ChangeTreeNode[], selected: Set<string>, collapsed: Set<string>, feishu: boolean, depth = 0): string {
   return nodes.map((node) => {
-    if (node.type === "file") return renderChangeRow(node.change, selected.has(node.change.id), depth);
+    if (node.type === "file") return renderChangeRow(node.change, selected.has(node.change.id), depth, feishu);
     const isCollapsed = collapsed.has(node.id);
-    const children = isCollapsed ? "" : renderChangeTree(node.children, selected, collapsed, depth + 1);
+    const children = isCollapsed ? "" : renderChangeTree(node.children, selected, collapsed, feishu, depth + 1);
     const ids = treeSelectableIds(node.children);
     const selectionState = changeTreeSelectionState(node.children, selected);
     return `<li class="change-tree-folder" style="--tree-depth:${depth}">${renderTreeCheckbox(ids, selectionState, node.name)}<button type="button" class="change-tree-toggle" data-action="toggle-folder" data-folder-id="${escapeHtml(node.id)}" aria-expanded="${!isCollapsed}" aria-label="${isCollapsed ? "展开" : "收起"} ${escapeHtml(node.name)}"><i data-lucide="chevron-right" aria-hidden="true"></i></button><span class="change-tree-main"><i data-lucide="folder" aria-hidden="true"></i><strong>${escapeHtml(node.name)}</strong></span></li>${children}`;
@@ -200,6 +202,7 @@ export function renderChanges(state: ChangesState, selected = new Set<string>(),
   if (state.status === "error") return `<section class="changes-page" aria-labelledby="changes-title">${header}<section class="changes-message" role="alert"><strong>暂时无法打开变更清单</strong><p>${escapeHtml(state.message)}</p><button type="button" data-action="retry">重试</button></section></section>`;
   if (state.status === "needs_scope") return `<section class="changes-page" aria-labelledby="changes-title">${header}<section class="changes-empty">${renderInkIllustration("publish")}<h2>先添加一个同步范围</h2><p>范围确定了 easyBlog 要检查哪些内容。</p></section></section>`;
 
+  const feishu = isFeishuScope(state.scope);
   const changeCount = state.status === "ready" ? state.changes.length : 0;
   const selectedChanges = state.status === "ready" ? state.changes.filter((change) => selected.has(change.id)) : [];
   const body = state.status === "empty"
@@ -207,13 +210,13 @@ export function renderChanges(state: ChangesState, selected = new Set<string>(),
     : (() => {
       const tree = buildChangeTree(state.changes);
       const ids = treeSelectableIds(tree);
-      return `<section class="changes-list" aria-labelledby="changes-list-title"><header class="changes-list-header"><h2 id="changes-list-title">待确认内容</h2></header><ul class="change-tree" role="tree"><li class="change-tree-root">${renderTreeCheckbox(ids, changeTreeSelectionState(tree, selected), state.scope.scope.name)}<i data-lucide="folder" aria-hidden="true"></i><strong>${escapeHtml(state.scope.scope.name)}</strong><span>${changeCount} 项待确认</span></li>${renderChangeTree(tree, selected, collapsed)}</ul></section>`;
+      return `<section class="changes-list" aria-labelledby="changes-list-title"><header class="changes-list-header"><h2 id="changes-list-title">待确认内容</h2></header><ul class="change-tree" role="tree"><li class="change-tree-root">${renderTreeCheckbox(ids, changeTreeSelectionState(tree, selected), state.scope.scope.name)}<i data-lucide="folder" aria-hidden="true"></i><strong>${escapeHtml(state.scope.scope.name)}</strong><span>${changeCount} 项待确认</span></li>${renderChangeTree(tree, selected, collapsed, feishu)}</ul></section>`;
     })();
   const scopeOptions = (scopes.length ? scopes : [state.scope]).map((summary) => `<option value="${escapeHtml(summary.scope.id)}" ${summary.scope.id === state.scope.scope.id ? "selected" : ""}>${escapeHtml(summary.scope.name)}</option>`).join("");
   const operation = scanning
     ? '<p class="changes-operation" role="status" aria-live="polite">正在检测变更...</p>'
     : "";
-  const selectionAction = `<span class="changes-selected">已选择 ${selectedChanges.length} 项</span><button type="button" class="review-primary-button" data-action="open-review" ${selectedChanges.length ? "" : "disabled"}>进入评审</button>`;
+  const selectionAction = `<span class="changes-selected">已选择 ${selectedChanges.length} 项</span><button type="button" class="review-primary-button" data-action="open-review" ${selectedChanges.length ? "" : "disabled"}>评审所选</button>`;
   return `<section class="changes-page" aria-labelledby="changes-title">${header}<section class="changes-toolbar" aria-label="检测与评审控制"><div><label for="changes-scope">同步范围</label><select id="changes-scope" data-action="change-scope" ${scanning ? "disabled" : ""}>${scopeOptions}</select>${state.scannedAt ? `<span>检测于 ${escapeHtml(formatScanTime(state.scannedAt))}</span>` : ""}</div><div class="changes-toolbar-actions">${operation}<button type="button" class="icon-button changes-scan-button" data-action="scan" ${scanning ? "disabled" : ""} aria-label="重新检测" title="重新检测"><i data-lucide="refresh-cw" aria-hidden="true"></i></button>${selectionAction}</div></section>${body}</section>`;
 }
 
@@ -280,7 +283,7 @@ export function mountChanges(
       if (state.status === "ready") {
         selected = selectedScopeId === currentScopeId
           ? reconcileSelectedChangeIds(selected, state.changes)
-          : new Set(defaultSelectedChanges(state.changes).map((change) => change.id));
+          : new Set(defaultSelectedChanges(state.changes, state.scope).map((change) => change.id));
         selectedScopeId = currentScopeId;
       } else {
         selected.clear();
@@ -292,19 +295,16 @@ export function mountChanges(
   const refresh = async (requestedScopeId?: ScopeId) => {
     await refreshController.refresh(requestedScopeId ?? currentScopeId);
   };
-  const openReview = (activeChangeId?: string) => {
-    if (state.status !== "ready" || !selected.size) return;
-    const changesById = new Map(selectableChanges(state.changes).map((change) => [change.id, change]));
-    const selectedChanges = [...selected].flatMap((id) => {
-      const change = changesById.get(id);
-      return change ? [change] : [];
-    });
-    const activeId = activeChangeId && selected.has(activeChangeId) ? activeChangeId : selectedChanges[0]?.id;
-    if (!activeId) return;
+  const openReview = (onlyChangeId?: string) => {
+    if (state.status !== "ready") return;
+    const ids = onlyChangeId === undefined ? selected : new Set([onlyChangeId]);
+    const selectedChangeIds = [...reconcileSelectedChangeIds(ids, state.changes)];
+    if (!selectedChangeIds.length) return;
     navigation.openReview({
       scopeId: state.scope.scope.id,
-      selectedChangeIds: selectedChanges.map((change) => change.id),
-      activeChangeId: activeId,
+      selectedChangeIds,
+      activeChangeId: selectedChangeIds[0],
+      ...(onlyChangeId === undefined ? {} : { previousSelectedChangeIds: [...selected] }),
     });
   };
 
@@ -321,10 +321,10 @@ export function mountChanges(
       }
       return;
     }
-    if (action === "open-review" && state.status === "ready") {
+    if (action === "open-review") { openReview(); return; }
+    if (action === "open-single-review") {
       const changeId = actionElement?.dataset.changeId;
-      if (changeId) selected.add(changeId);
-      openReview(changeId);
+      if (changeId) openReview(changeId);
       return;
     }
     if (action === "scan" && (state.status === "ready" || state.status === "empty") && !scanning) {

@@ -18,7 +18,7 @@ pub fn save(
 ) -> AppResult<ScopeSummary> {
     input.include_patterns = normalize_patterns(input.include_patterns);
     input.exclude_patterns = normalize_patterns(input.exclude_patterns);
-    validate_input(sources, targets, &input)?;
+    let source = validate_input(sources, targets, &input)?;
     let existing = input
         .id
         .as_deref()
@@ -34,6 +34,27 @@ pub fn save(
             return Err(AppError::new(
                 "scope_source_immutable",
                 "A scope cannot be moved to another source",
+            ));
+        }
+    }
+    if source.r#type != "local_directory"
+        && input.lifecycle != ScopeLifecycle::Deleted
+        && existing.as_ref().is_none_or(|scope| {
+            scope.target_id != input.target_id
+                || !same_selection(&scope.selections, &input.selections)
+        })
+    {
+        let candidates = scopes
+            .list(Some(&input.source_id))
+            .map_err(|_| AppError::new("storage_error", "Scopes could not be loaded"))?;
+        if candidates.iter().any(|scope| {
+            Some(scope.id.as_str()) != input.id.as_deref()
+                && scope.target_id == input.target_id
+                && same_selection(&scope.selections, &input.selections)
+        }) {
+            return Err(AppError::new(
+                "duplicate_scope",
+                "这个发布目标下已有相同的同步范围，请编辑已有范围。",
             ));
         }
     }
@@ -105,11 +126,23 @@ pub fn set_lifecycle(
     Ok(summary(scope))
 }
 
+fn same_selection(
+    left: &[crate::scopes::scope::ScopeSelection],
+    right: &[crate::scopes::scope::ScopeSelection],
+) -> bool {
+    left.len() == right.len()
+        && left.iter().all(|selection| {
+            right
+                .iter()
+                .any(|other| selection.node == other.node && selection.recursive == other.recursive)
+        })
+}
+
 fn validate_input(
     sources: &SourceRepository,
     targets: &TargetRepository,
     input: &SaveScopeInput,
-) -> AppResult<()> {
+) -> AppResult<crate::sources::source::Source> {
     if input.name.trim().is_empty() {
         return Err(AppError::new(
             "invalid_scope_name",
@@ -128,24 +161,41 @@ fn validate_input(
             "Patterns must be relative paths using forward slashes",
         ));
     }
-    if input.selections.iter().any(|selection| {
-        selection.node.kind != "local_path"
-            || selection.node.value.starts_with('/')
-            || selection.node.value.contains('\\')
-            || selection.node.value.split('/').any(|part| part == "..")
-            || selection.node.value.trim().is_empty()
-    }) {
-        return Err(AppError::new(
-            "invalid_scope_selection",
-            "Scope selections must be relative local paths",
-        ));
-    }
-    if sources
+    let source = sources
         .get(&input.source_id)
         .map_err(|_| AppError::new("storage_error", "Source could not be loaded"))?
-        .is_none()
-    {
-        return Err(AppError::new("source_not_found", "Source no longer exists"));
+        .ok_or_else(|| AppError::new("source_not_found", "Source no longer exists"))?;
+    if source.r#type == "local_directory" {
+        if input.selections.iter().any(|selection| {
+            selection.node.kind != "local_path"
+                || selection.node.value.starts_with('/')
+                || selection.node.value.contains('\\')
+                || selection.node.value.split('/').any(|part| part == "..")
+                || selection.node.value.trim().is_empty()
+        }) {
+            return Err(AppError::new(
+                "invalid_scope_selection",
+                "Scope selections must be relative local paths",
+            ));
+        }
+    } else {
+        use crate::providers::feishu::{DOCUMENT, WIKI};
+        if !matches!(source.r#type.as_str(), DOCUMENT | WIKI)
+            || !input.include_patterns.is_empty()
+            || !input.exclude_patterns.is_empty()
+            || input.selections.iter().any(|selection| {
+                selection.node.kind != source.r#type
+                    || !crate::sources::feishu::valid_selection(
+                        &source.r#type,
+                        &selection.node.value,
+                    )
+            })
+        {
+            return Err(AppError::new(
+                "invalid_scope_selection",
+                "请选择此飞书来源中的文档或知识库节点。",
+            ));
+        }
     }
     if let Some(target_id) = &input.target_id {
         let target = targets
@@ -161,7 +211,7 @@ fn validate_input(
             ));
         }
     }
-    Ok(())
+    Ok(source)
 }
 
 fn normalize_patterns(patterns: Vec<String>) -> Vec<String> {
@@ -358,6 +408,66 @@ mod tests {
         drop(scopes);
         drop(targets);
         drop(sources);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn rejects_duplicate_feishu_scopes_and_keeps_distinct_selections() {
+        let path = temp_db();
+        let sources = SourceRepository::open(&path).unwrap();
+        let scopes = ScopeRepository::open(&path).unwrap();
+        let targets = TargetRepository::open(&path).unwrap();
+        let kind = crate::providers::feishu::WIKI;
+        sources
+            .insert(&Source {
+                id: "wiki".into(),
+                path: "https://www.feishu.cn/wiki/root".into(),
+                name: "Wiki".into(),
+                r#type: kind.into(),
+                created_at: "now".into(),
+            })
+            .unwrap();
+        let selection = |value: &str| crate::scopes::scope::ScopeSelection {
+            node: crate::scopes::scope::SourceNodeRef {
+                kind: kind.into(),
+                value: value.into(),
+            },
+            display_name: value.into(),
+            recursive: false,
+        };
+        let mut input = SaveScopeInput {
+            id: None,
+            source_id: "wiki".into(),
+            target_id: None,
+            name: "Two documents".into(),
+            lifecycle: ScopeLifecycle::Active,
+            selections: vec![selection("one"), selection("two")],
+            include_patterns: vec![],
+            exclude_patterns: vec![],
+        };
+        let original = save(&sources, &scopes, &targets, input.clone(), None).unwrap();
+        input.selections.reverse();
+        input.name = "Renamed".into();
+        assert_eq!(
+            save(&sources, &scopes, &targets, input.clone(), None)
+                .unwrap_err()
+                .code,
+            "duplicate_scope"
+        );
+        input.id = Some(original.scope.id);
+        assert!(save(
+            &sources,
+            &scopes,
+            &targets,
+            input.clone(),
+            Some(original.scope.revision)
+        )
+        .is_ok());
+        input.id = None;
+        input.selections = vec![selection("three")];
+        assert!(save(&sources, &scopes, &targets, input, None).is_ok());
+        assert_eq!(scopes.list(Some("wiki")).unwrap().len(), 2);
+        drop((sources, scopes, targets));
         let _ = std::fs::remove_file(path);
     }
 

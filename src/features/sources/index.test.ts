@@ -525,8 +525,8 @@ describe("sources feature", () => {
     }, { openSourceEditor, openTargetEditor });
 
     await flushDomUpdates();
-    root.clickAction("edit-source", { sourceId: source.id });
-    expect(openSourceEditor).toHaveBeenCalledWith(source.id, undefined);
+    root.clickAction("edit-source", { sourceId: source.id, scopeId: summary.scope.id });
+    expect(openSourceEditor).toHaveBeenCalledWith(source.id, summary.scope.id);
 
     root.clickAction("select-category", { category: "targets" });
     root.clickAction("edit-target", { targetId: target.id });

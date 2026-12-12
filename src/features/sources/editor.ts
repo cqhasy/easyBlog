@@ -59,6 +59,10 @@ function selectionKey(reference: SourceNodeRef): string {
   return `${reference.kind}:${reference.value}`;
 }
 
+function rootReference(source: Source): SourceNodeRef {
+  return { kind: source.type === "local_directory" ? "local_path" : source.type, value: "." };
+}
+
 function sourceEditorFor(source: Source, scope: Scope | undefined, targets: ConnectedTarget[]): SourceEditorState {
   return {
     source,
@@ -66,7 +70,7 @@ function sourceEditorFor(source: Source, scope: Scope | undefined, targets: Conn
     targets,
     name: scope?.name ?? `${source.name} 同步范围`,
     targetId: scope?.target_id ?? null,
-    selections: scope?.selections.map((selection) => ({ ...selection, node: { ...selection.node } })) ?? [],
+    selections: scope?.selections.map((selection) => ({ ...selection, node: { ...selection.node } })) ?? (source.type === "local_directory" ? [] : [{ node: rootReference(source), display_name: source.name, recursive: source.type === "feishu_wiki_node" }]),
     includePatterns: [...(scope?.include_patterns ?? [])],
     excludePatterns: [...(scope?.exclude_patterns ?? [])],
     children: {},
@@ -108,7 +112,7 @@ function renderTree(editor: SourceEditorState, parent = ".", depth = 0): string 
       ? `<button class="tree-toggle" type="button" data-action="toggle-tree" data-path="${escapeHtml(node.reference.value)}" aria-label="展开或收起 ${escapeHtml(node.display_name)}" title="展开或收起">${expanded ? "−" : "+"}</button>`
       : '<span class="tree-spacer"></span>';
     const recursive = editor.selections.find((selection) => selectionKey(selection.node) === key)?.recursive;
-    return `<li><div class="tree-node" style="--depth:${depth}">${directoryControls}<label><input type="checkbox" data-action="toggle-selection" data-path="${escapeHtml(node.reference.value)}" data-name="${escapeHtml(node.display_name)}" data-directory="${node.kind === "directory"}" ${selected ? "checked" : ""} ${disabled} />${escapeHtml(node.display_name)}</label>${selected && node.kind === "directory" ? `<label class="recursive-toggle"><input type="checkbox" data-action="toggle-recursive" data-path="${escapeHtml(node.reference.value)}" ${recursive ? "checked" : ""} />包含子目录</label>` : ""}</div>${subtree}</li>`;
+    return `<li><div class="tree-node" style="--depth:${depth}">${directoryControls}<label><input type="checkbox" data-action="toggle-selection" data-path="${escapeHtml(node.reference.value)}" data-name="${escapeHtml(node.display_name)}" data-kind="${node.reference.kind}" data-directory="${node.kind === "directory"}" ${selected ? "checked" : ""} ${disabled} />${escapeHtml(node.display_name)}</label>${selected && node.kind === "directory" ? `<label class="recursive-toggle"><input type="checkbox" data-action="toggle-recursive" data-path="${escapeHtml(node.reference.value)}" ${recursive ? "checked" : ""} />${editor.source.type === "feishu_wiki_node" ? "包含子页面" : "包含子目录"}</label>` : ""}</div>${subtree}</li>`;
   }).join("")}</ul>`;
 }
 
@@ -126,7 +130,11 @@ export function renderSourceEditor(editor: SourceEditorState): string {
     : editor.lifecyclePending
       ? '<p class="editor-operation" role="status" aria-live="polite">正在更新同步范围状态...</p>'
       : "";
-  return `<section class="focused-editor-page source-focused-editor" aria-labelledby="source-editor-title"><header class="focused-editor-header"><button type="button" class="back-button" data-action="back-to-sources" aria-label="返回内容来源" title="返回内容来源"><i data-lucide="arrow-left"></i></button><div><h1 id="source-editor-title">${scope ? "编辑同步范围" : "新建同步范围"}</h1><p>${escapeHtml(editor.source.name)} · ${escapeHtml(editor.source.path)}</p></div></header><form id="source-editor-form" class="focused-editor-form"><section class="editor-section scope-name-section"><label>范围名称<input name="scope-name" required value="${escapeHtml(editor.name ?? `${editor.source.name} 同步范围`)}" ${disabled} /></label></section><section class="editor-section target-section"><h2>发布目标</h2><select name="target-id" ${disabled}>${targetOptions}</select></section><section class="editor-section selection-section"><h2>同步内容</h2><div class="scope-root"><label><input type="checkbox" data-action="toggle-root" ${rootSelected ? "checked" : ""} ${disabled} /><span><strong>整个来源</strong><small>包含来源中的所有 Markdown 文件</small></span></label></div><div class="source-tree">${renderTree(editor)}</div></section><details class="focused-advanced"><summary>高级规则</summary><div class="advanced-content"><section class="editor-section rules-section"><div><h2>包含规则</h2></div>${renderRuleRows("include", editor.includePatterns)}</section><section class="editor-section rules-section"><div><h2>排除规则</h2><p>排除规则优先于包含规则。</p></div>${renderRuleRows("exclude", editor.excludePatterns)}</section></div></details>${editor.error ? `<p class="editor-error" role="alert">${escapeHtml(editor.error)}</p>` : ""}<footer class="editor-action-row"><div>${scope ? `<details class="editor-overflow"><summary>更多操作</summary><button type="button" class="secondary-button" data-action="toggle-lifecycle" ${editor.lifecyclePending ? "disabled" : ""}>${lifecycleLabel}</button><button type="button" class="danger-button" data-action="delete-scope" ${editor.lifecyclePending ? "disabled" : ""}>删除范围</button></details>` : ""}</div>${operation}<div class="editor-actions"><button type="button" class="secondary-button" data-action="cancel-edit" ${disabled}>取消</button><button type="submit" class="task-primary-button" ${disabled}>${editor.saving ? "正在保存..." : "保存"}</button></div></footer></form></section>`;
+  const local = editor.source.type === "local_directory";
+  const wiki = editor.source.type === "feishu_wiki_node";
+  const selectionHelp = local ? "选择目录或单篇 Markdown 文件。" : wiki ? "一个范围可包含多篇文档，发布目标只需选一次。取消勾选「整个来源」即可单独选择节点。" : "此范围同步当前飞书文档。";
+  const rootHelp = local ? "包含来源中的所有 Markdown 文件" : wiki ? "包含当前节点和可访问的新版文档子页面" : "同步这篇新版文档";
+  return `<section class="focused-editor-page source-focused-editor" aria-labelledby="source-editor-title"><header class="focused-editor-header"><button type="button" class="back-button" data-action="back-to-sources" aria-label="返回内容来源" title="返回内容来源"><i data-lucide="arrow-left"></i></button><div><h1 id="source-editor-title">${scope ? "编辑同步范围" : "新建同步范围"}</h1><p>${escapeHtml(editor.source.name)} · ${escapeHtml(editor.source.path)}</p></div></header><form id="source-editor-form" class="focused-editor-form"><section class="editor-section scope-name-section"><label>范围名称<input name="scope-name" required value="${escapeHtml(editor.name ?? `${editor.source.name} 同步范围`)}" ${disabled} /></label></section><section class="editor-section target-section"><div><h2>发布目标</h2><p>选择已准备好的 GitHub 仓库。</p></div><select name="target-id" ${disabled}>${targetOptions}</select></section><section class="editor-section selection-section"><div class="section-heading"><div><h2>同步内容</h2><p>${selectionHelp}</p></div></div><div class="scope-root"><label><input type="checkbox" data-action="toggle-root" ${rootSelected ? "checked" : ""} ${disabled} /><span><strong>整个来源</strong><small>${rootHelp}</small></span></label></div>${local || wiki ? `<div class="source-tree">${renderTree(editor)}</div>` : ""}</section>${local ? `<details class="focused-advanced"><summary>高级规则</summary><div class="advanced-content"><section class="editor-section rules-section"><div><h2>包含规则</h2><p>只同步符合这些路径规则的内容。</p></div>${renderRuleRows("include", editor.includePatterns)}</section><section class="editor-section rules-section"><div><h2>排除规则</h2><p>排除规则优先于包含规则。</p></div>${renderRuleRows("exclude", editor.excludePatterns)}</section></div></details>` : ""}${editor.error ? `<p class="editor-error" role="alert">${escapeHtml(editor.error)}</p>` : ""}<footer class="editor-action-row"><div>${scope ? `<details class="editor-overflow"><summary>更多操作</summary><button type="button" class="secondary-button" data-action="toggle-lifecycle" ${editor.lifecyclePending ? "disabled" : ""}>${lifecycleLabel}</button><button type="button" class="danger-button" data-action="delete-scope" ${editor.lifecyclePending ? "disabled" : ""}>删除范围</button></details>` : ""}</div>${operation}<div class="editor-actions"><button type="button" class="secondary-button" data-action="cancel-edit" ${disabled}>取消</button><button type="submit" class="task-primary-button" ${disabled}>${editor.saving ? "正在保存..." : "保存"}</button></div></footer></form></section>`;
 }
 
 export function targetEditorSaveFailed(state: TargetEditorState, error: string): TargetEditorState {
@@ -174,7 +182,7 @@ async function loadChildren(editor: SourceEditorState, parent: string, api: Sour
   editor.loading.add(parent);
   render();
   try {
-    editor.children[parent] = await api.getSourceChildren(editor.source.id, parent === "." ? undefined : { kind: "local_path", value: parent });
+    editor.children[parent] = await api.getSourceChildren(editor.source.id, parent === "." ? undefined : { kind: rootReference(editor.source).kind, value: parent });
   } catch (error) {
     editor.error = errorMessage(error, "来源目录无法读取");
   } finally {
@@ -212,6 +220,7 @@ export function mountSourceEditor(
     const form = event.target;
     if (!(form instanceof HTMLFormElement) || form.id !== "source-editor-form" || !editor || !api.saveScope) return;
     event.preventDefault();
+    if (editor.saving) return;
     const activeEditor = editor;
     const data = new FormData(form);
     activeEditor.name = String(data.get("scope-name") ?? "");
@@ -318,12 +327,12 @@ export function mountSourceEditor(
     const action = input.dataset.action;
     const path = input.dataset.path;
     if (action === "toggle-root") {
-      setSelection(editor, { kind: "local_path", value: "." }, "整个来源", true, input.checked);
+      setSelection(editor, rootReference(editor.source), "整个来源", editor.source.type !== "feishu_document", input.checked);
       render();
       return;
     }
     if (action === "toggle-selection" && path) {
-      setSelection(editor, { kind: "local_path", value: path }, input.dataset.name ?? path, input.dataset.directory === "true", input.checked);
+      setSelection(editor, { kind: rootReference(editor.source).kind, value: path }, input.dataset.name ?? path, input.dataset.directory === "true", input.checked);
       render();
       return;
     }
@@ -367,9 +376,11 @@ export function mountSourceEditor(
       hydrate();
       return;
     }
-    editor = sourceEditorFor(source, scopes.find((summary) => summary.scope.id === scopeId)?.scope, targets);
+    const scope = scopes.find((summary) => summary.scope.id === scopeId && summary.scope.source_id === sourceId)?.scope;
+    if (scopeId && !scope) throw new Error("该同步范围已不存在，请返回来源页。");
+    editor = sourceEditorFor(source, scope, targets);
     render();
-    void loadChildren(editor, ".", api, render);
+    if (source.type !== "feishu_document") void loadChildren(editor, ".", api, render);
   }).catch((error) => {
     if (!isActive()) return;
     root.innerHTML = `<section class="focused-editor-page"><p class="editor-error" role="alert">${escapeHtml(errorMessage(error, "同步范围无法加载"))}</p><button type="button" data-action="back-to-sources">返回内容来源</button></section>`;

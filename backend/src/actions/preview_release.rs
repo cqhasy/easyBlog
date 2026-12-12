@@ -7,9 +7,8 @@ use chrono::{SecondsFormat, Utc};
 
 use crate::{
     changes::change::{Change, ChangeKind},
-    content::normalize_local_markdown,
+    providers::feishu::{auth::FeishuAuth, DOCUMENT, WIKI},
     providers::git::GitCommands,
-    providers::local::reader::LocalReader,
     releases::{
         ArticleBinding, BindingOutput, BindingOutputKind, BindingRevision, BindingRevisionState,
         BindingState, BindingTransition, ContentHash, FileSet, PlannedFile, PlannedFileContents,
@@ -17,14 +16,14 @@ use crate::{
     },
     scopes::scope::Scope,
     shared::errors::{AppError, AppResult},
-    sources::source::Source,
+    sources::{publishing::SourceFiles, source::Source},
     storage::{
         changes::ChangeRepository,
         ledger::{LedgerBatch, LedgerOperation, LedgerRepository, PreviewRecord, SourceTransition},
         scopes::ScopeRepository,
         sources::SourceRepository,
     },
-    targets::{Target, TargetState, Template},
+    targets::{Target, TargetState},
     workspace::{Checkout, GitObjectStore},
 };
 
@@ -45,6 +44,7 @@ pub fn load_active(
     changes: &ChangeRepository,
     ledger: &LedgerRepository,
     input: ActivePreviewInput,
+    auth: &FeishuAuth,
 ) -> AppResult<Option<ReleasePlan>> {
     let scope = scopes
         .get(&input.scope_id)
@@ -64,6 +64,7 @@ pub fn load_active(
         ledger,
         &input.target,
         active.clone(),
+        auth,
     ) {
         Ok(plan) => Ok(Some(plan)),
         Err(error) if error.code == "release_preview_invalidated" => {
@@ -88,6 +89,7 @@ fn load_active_plan(
     ledger: &LedgerRepository,
     target: &Target,
     active: LedgerBatch,
+    auth: &FeishuAuth,
 ) -> AppResult<ReleasePlan> {
     let active_scope = scopes
         .get(&active.scope_id)
@@ -108,13 +110,18 @@ fn load_active_plan(
     let available = changes
         .list(&active_scope.id)
         .map_err(|_| AppError::new("storage_error", "Changes could not be loaded"))?;
-    let selected = select_pending_changes(&available, &active.change_ids)?;
-    let live_selected = selected
-        .iter()
-        .filter(|change| !matches!(change.kind, ChangeKind::Deleted))
-        .cloned()
-        .collect::<Vec<_>>();
-    let mut files = build_file_set(&source.path, target, &live_selected)?;
+    let selected = select_pending_changes(&available, &active.change_ids).map_err(|error| {
+        if matches!(error.code, "change_not_found" | "blocked_change") {
+            AppError::new(
+                "release_preview_invalidated",
+                "Selected source changes are no longer available",
+            )
+        } else {
+            error
+        }
+    })?;
+    let source_files = SourceFiles::load(&source, target, &selected, auth)?;
+    let mut files = source_files.combined()?;
     let operations = ledger
         .load_operations(&active.id)
         .map_err(|_| AppError::new("storage_error", "Release preview could not be validated"))?;
@@ -127,13 +134,8 @@ fn load_active_plan(
     append_frozen_deletes(&mut files, &operations)?;
     validate_frozen_operations(checkout.root(), &files, &operations)?;
     let binding_change_ids = active_binding_change_ids(ledger, target, &selected)?;
-    let diff_change_ids = build_diff_change_ids(
-        &source.path,
-        target,
-        &selected,
-        &operations,
-        &binding_change_ids,
-    )?;
+    let diff_change_ids =
+        build_diff_change_ids(&source_files, &selected, &operations, &binding_change_ids)?;
     let mut plan = ReleasePlan::new(
         active.id.clone(),
         ReleaseBatch {
@@ -146,6 +148,7 @@ fn load_active_plan(
         &files,
         checkout.root(),
     )?;
+    plan.warnings = source_files.warnings;
     apply_diff_change_ids(&mut plan, &diff_change_ids);
     Ok(plan)
 }
@@ -156,6 +159,7 @@ pub fn execute(
     changes: &ChangeRepository,
     ledger: &LedgerRepository,
     input: PreviewReleaseInput,
+    auth: &FeishuAuth,
 ) -> AppResult<ReleasePlan> {
     let scope = scopes
         .get(&input.scope_id)
@@ -178,12 +182,8 @@ pub fn execute(
         .ok_or_else(|| AppError::new("source_not_found", "Source no longer exists"))?;
     validate_publishable_source(&source)?;
     let checkout = Checkout::acquire(&input.target).map_err(checkout_error)?;
-    let live_selected = selected
-        .iter()
-        .filter(|change| !matches!(change.kind, ChangeKind::Deleted))
-        .cloned()
-        .collect::<Vec<_>>();
-    let mut files = build_file_set(&source.path, &input.target, &live_selected)?;
+    let source_files = SourceFiles::load(&source, &input.target, &selected, auth)?;
+    let mut files = source_files.combined()?;
     let batch = ReleaseBatch {
         id: uuid::Uuid::new_v4().to_string(),
         scope_id: scope.id.clone(),
@@ -244,12 +244,12 @@ pub fn execute(
                 let binding_change_ids =
                     active_binding_change_ids(ledger, &input.target, &selected)?;
                 let diff_change_ids = build_diff_change_ids(
-                    &source.path,
-                    &input.target,
+                    &source_files,
                     &selected,
                     &operations,
                     &binding_change_ids,
                 )?;
+                plan.warnings = source_files.warnings;
                 apply_diff_change_ids(&mut plan, &diff_change_ids);
                 return Ok(plan);
             }
@@ -262,20 +262,15 @@ pub fn execute(
     let (bindings, revisions, operations, binding_transitions, binding_change_ids) =
         preview_ledger_records(
             ledger,
-            &source.path,
+            &source_files,
             &input.target,
             &selected,
             checkout.root(),
             &head,
         )?;
     append_frozen_deletes(&mut files, &operations)?;
-    let diff_change_ids = build_diff_change_ids(
-        &source.path,
-        &input.target,
-        &selected,
-        &operations,
-        &binding_change_ids,
-    )?;
+    let diff_change_ids =
+        build_diff_change_ids(&source_files, &selected, &operations, &binding_change_ids)?;
     let mut plan = ReleasePlan::new(
         batch.id.clone(),
         batch.clone(),
@@ -283,6 +278,7 @@ pub fn execute(
         &files,
         checkout.root(),
     )?;
+    plan.warnings = source_files.warnings;
     apply_diff_change_ids(&mut plan, &diff_change_ids);
     let source_transitions = selected
         .iter()
@@ -330,8 +326,7 @@ pub fn execute(
 }
 
 fn build_diff_change_ids(
-    source_root: &str,
-    target: &Target,
+    source_files: &SourceFiles,
     changes: &[Change],
     operations: &[LedgerOperation],
     binding_change_ids: &BTreeMap<String, String>,
@@ -341,8 +336,7 @@ fn build_diff_change_ids(
         .iter()
         .filter(|change| !matches!(change.kind, ChangeKind::Deleted))
     {
-        let files = build_file_set(source_root, target, std::slice::from_ref(change))?;
-        for file in files.files() {
+        for file in source_files.for_change(change) {
             diff_change_ids.insert(file.path.clone(), change.id.clone());
         }
     }
@@ -415,7 +409,7 @@ pub(crate) fn append_frozen_deletes(
 
 fn preview_ledger_records(
     ledger: &LedgerRepository,
-    source_root: &str,
+    source_files: &SourceFiles,
     target: &Target,
     selected: &[Change],
     root: &Path,
@@ -452,14 +446,9 @@ fn preview_ledger_records(
                 "A deleted source has no published target outputs to remove",
             ));
         }
-        let files = if matches!(change.kind, ChangeKind::Deleted) {
-            FileSet::default()
-        } else {
-            build_file_set(source_root, target, std::slice::from_ref(change))?
-        };
         let revision_id = uuid::Uuid::new_v4().to_string();
         let mut desired = BTreeMap::new();
-        for file in files.files() {
+        for file in source_files.for_change(change) {
             if matches!(file.contents, PlannedFileContents::Delete) {
                 continue;
             }
@@ -651,7 +640,7 @@ pub(crate) fn validate_scope_target(scope: &Scope, target: &Target) -> AppResult
 }
 
 pub(crate) fn validate_publishable_source(source: &Source) -> AppResult<()> {
-    if source.r#type == "local_directory" {
+    if matches!(source.r#type.as_str(), "local_directory" | DOCUMENT | WIKI) {
         Ok(())
     } else {
         Err(AppError::new(
@@ -706,92 +695,6 @@ pub(crate) fn select_pending_changes(
     Ok(selected)
 }
 
-pub(crate) fn build_file_set(
-    source_root: &str,
-    target: &Target,
-    changes: &[Change],
-) -> AppResult<FileSet> {
-    let reader = LocalReader::new(source_root)
-        .map_err(|_| AppError::new("not_readable", "Source directory cannot be read"))?;
-    let template = Template::new(
-        target.adapter.clone().ok_or_else(|| {
-            AppError::new(
-                "target_needs_configuration",
-                "Configure this publishing target before previewing a release",
-            )
-        })?,
-        target.layout.clone(),
-    );
-    let mut files = FileSet::default();
-    for change in changes {
-        if matches!(change.kind, ChangeKind::Deleted) {
-            let title = change.title.as_deref().ok_or_else(|| {
-                AppError::new("missing_title", "A deleted article has no known title")
-            })?;
-            let slug = crate::targets::slug(title).ok_or_else(|| {
-                AppError::new(
-                    "invalid_slug",
-                    "An article title cannot become a target filename",
-                )
-            })?;
-            insert(
-                &mut files,
-                PlannedFile {
-                    path: target.layout.article_path(&slug),
-                    contents: PlannedFileContents::Delete,
-                },
-            )?;
-            continue;
-        }
-        let local = reader
-            .read_file(Path::new(&change.source_path))
-            .map_err(|_| AppError::new("not_readable", "Selected source content cannot be read"))?;
-        let article = normalize_local_markdown(change.source_identity.clone(), &local.content)
-            .map_err(|_| {
-                AppError::new(
-                    "invalid_content",
-                    "Selected source content cannot be normalized",
-                )
-            })?;
-        let rendered = template.render_article(&article).map_err(|_| {
-            AppError::new(
-                "invalid_article",
-                "Selected article cannot be rendered for this target",
-            )
-        })?;
-        insert(
-            &mut files,
-            PlannedFile {
-                path: rendered.path,
-                contents: PlannedFileContents::Text(rendered.markdown),
-            },
-        )?;
-        for resource in template
-            .render_resources(&rendered.slug, &article.resources)
-            .map_err(|_| {
-                AppError::new(
-                    "invalid_resource",
-                    "A referenced resource cannot be rendered",
-                )
-            })?
-        {
-            let contents = reader
-                .read_bytes(Path::new(&resource.source_path))
-                .map_err(|_| {
-                    AppError::new("not_readable", "A referenced resource cannot be read")
-                })?;
-            insert(
-                &mut files,
-                PlannedFile {
-                    path: resource.target_path,
-                    contents: PlannedFileContents::Binary(contents),
-                },
-            )?;
-        }
-    }
-    Ok(files)
-}
-
 pub(crate) fn validate_frozen_operations(
     root: &Path,
     files: &FileSet,
@@ -842,14 +745,6 @@ pub(crate) fn validate_frozen_operations(
     Ok(())
 }
 
-fn insert(files: &mut FileSet, file: PlannedFile) -> AppResult<()> {
-    files.insert(file).map_err(|_| {
-        AppError::new(
-            "target_path_conflict",
-            "Selected changes generate the same target file",
-        )
-    })
-}
 pub(crate) fn checkout_error(error: crate::workspace::CheckoutError) -> AppError {
     match error {
         crate::workspace::CheckoutError::WorkingTree(
@@ -877,7 +772,7 @@ mod tests {
     use crate::{
         changes::change::{Change, ChangeKind},
         scopes::scope::{Scope, ScopeLifecycle},
-        sources::source::Source,
+        sources::{publishing::SourceFiles, source::Source},
         storage::targets::{ConnectedTarget, TargetRepository},
     };
 
@@ -1000,6 +895,7 @@ mod tests {
                 target,
                 change_ids: vec!["change".into()],
             },
+            &Default::default(),
         )
         .unwrap();
 
@@ -1157,7 +1053,15 @@ mod tests {
             target: target.clone(),
             change_ids: vec!["change".into()],
         };
-        let first = execute(&sources, &scopes, &changes, &ledger, input()).unwrap();
+        let first = execute(
+            &sources,
+            &scopes,
+            &changes,
+            &ledger,
+            input(),
+            &Default::default(),
+        )
+        .unwrap();
         let second = load_active(
             &sources,
             &scopes,
@@ -1167,6 +1071,7 @@ mod tests {
                 scope_id: "second-scope".into(),
                 target: target.clone(),
             },
+            &Default::default(),
         )
         .unwrap()
         .unwrap();
@@ -1185,6 +1090,7 @@ mod tests {
                 scope_id: "second-scope".into(),
                 target,
             },
+            &Default::default(),
         )
         .unwrap();
         assert!(stale.is_none());
@@ -1239,8 +1145,15 @@ mod tests {
             snapshot: None,
         };
 
-        let error = preview_ledger_records(&ledger, "source", &target, &[change], &root, "head")
-            .unwrap_err();
+        let error = preview_ledger_records(
+            &ledger,
+            &SourceFiles::empty(),
+            &target,
+            &[change],
+            &root,
+            "head",
+        )
+        .unwrap_err();
 
         assert_eq!(error.code, "deleted_change_unpublished");
         drop(ledger);
@@ -1253,20 +1166,13 @@ mod tests {
             "easyblog-preview-attribution-{}",
             uuid::Uuid::new_v4()
         ));
-        let source_root = root.join("source");
         let target_root = root.join("target");
-        fs::create_dir_all(&source_root).unwrap();
         fs::create_dir_all(target_root.join("assets/easyblog/deleted")).unwrap();
         fs::write(
             target_root.join("assets/easyblog/deleted/cover.png"),
             "old cover",
         )
         .unwrap();
-        let target = Target {
-            state: TargetState::Ready,
-            adapter: Some(crate::targets::PublishingAdapter::GithubPages),
-            ..Target::new("target", &target_root)
-        };
         let mut files = FileSet::default();
         files
             .insert(PlannedFile {
@@ -1312,8 +1218,7 @@ mod tests {
             .unwrap(),
         }];
         let diff_change_ids = build_diff_change_ids(
-            source_root.to_str().unwrap(),
-            &target,
+            &SourceFiles::empty(),
             &[change],
             &operations,
             &BTreeMap::from([("binding".into(), "deleted-change".into())]),

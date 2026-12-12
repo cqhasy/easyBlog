@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub struct AppState {
+    pub feishu: Arc<crate::providers::feishu::auth::FeishuAuth>,
     pub sources: Arc<SourceRepository>,
     pub scopes: Arc<ScopeRepository>,
     pub snapshots: Arc<SnapshotRepository>,
@@ -25,6 +26,7 @@ impl AppState {
         workspace_root: impl Into<PathBuf>,
     ) -> Result<Self, rusqlite::Error> {
         Ok(Self {
+            feishu: Arc::default(),
             sources: Arc::new(SourceRepository::open(&db_path)?),
             scopes: Arc::new(ScopeRepository::open(&db_path)?),
             snapshots: Arc::new(SnapshotRepository::open(&db_path)?),

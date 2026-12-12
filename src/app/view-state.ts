@@ -1,11 +1,13 @@
+import type { ReviewContext } from "../features/changes/review";
+
 export type ShellPage = "dashboard" | "history" | "sources" | "settings" | "account";
 export type SidebarPreference = "expanded" | "collapsed";
 export type SidebarMode = "expanded" | "collapsed";
 
 export type AppView =
   | { page: ShellPage }
-  | { page: "changes"; scopeId?: string }
-  | { page: "review"; scopeId: string; selectedChangeIds: string[]; activeChangeId: string }
+  | { page: "changes"; scopeId?: string; selectedChangeIds?: string[] }
+  | ({ page: "review" } & ReviewContext)
   | { page: "source-editor"; sourceId: string; scopeId?: string }
   | { page: "target-editor"; targetId: string };
 

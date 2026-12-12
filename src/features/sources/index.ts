@@ -1,4 +1,5 @@
-import { addSource, getSourceChildren, listScopes, listSources, saveScope, setScopeLifecycle } from "../../bridge/sources";
+import { openFeishuSourcePicker, type SourcePickerApi } from "../feishu/source-picker";
+import { browseFeishuSources, addFeishuSource, feishuAuthorizationStatus, startFeishuAuthorization, addSource, getSourceChildren, listScopes, listSources, saveScope, setScopeLifecycle } from "../../bridge/sources";
 import { connectTarget, initializeTarget, inspectTargetConfiguration, listGithubRepositories, listTargets, previewTargetInitialization, refreshGithubRepositoryPermissions, saveTargetConfiguration } from "../../bridge/targets";
 import type { AddSourceInput } from "../../bridge/sources";
 import { renderInkIllustration } from "../../app/ink";
@@ -6,7 +7,7 @@ import type { ConnectedTarget, GithubRepository, InitializationPreview, LayoutCa
 
 export const sourcesFeature = "sources";
 
-export type SourcesApi = {
+export type SourcesApi = SourcePickerApi & {
   listSources: () => Promise<Source[]>;
   addSource?: (input: AddSourceInput) => Promise<Source>;
   listScopes?: (sourceId?: string) => Promise<ScopeSummary[]>;
@@ -26,6 +27,10 @@ export type SourcesApi = {
 export const defaultSourcesApi: SourcesApi = {
   listSources,
   addSource,
+  addFeishuSource,
+  browseFeishuSources,
+  feishuAuthorizationStatus,
+  startFeishuAuthorization,
   listScopes,
   saveScope,
   setScopeLifecycle,
@@ -64,6 +69,12 @@ export type SourcesNavigation = {
 };
 
 type ResourceActionPanel = "add-source" | "connect-target" | undefined;
+
+function sourceType(source: Source): string {
+  if (source.type === "feishu_document") return "飞书文档";
+  if (source.type === "feishu_wiki_node") return "飞书知识库";
+  return "本地目录";
+}
 
 function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) return error.message;
@@ -144,7 +155,11 @@ function latestScopeUpdate(scopes: ScopeSummary[]): string {
 function scopeSelectionSummary(summary: ScopeSummary): string {
   const selections = summary.scope.selections;
   if (!selections.length) return "未选择内容范围";
-  if (selections.length === 1) return `包含 ${selections[0].display_name}`;
+  if (selections.length === 1) {
+    const { node, recursive, display_name } = selections[0];
+    if (node.kind === "feishu_wiki_node" && recursive) return node.value === "." ? "整个来源 · 包含子页面" : `包含 ${display_name} 及子页面`;
+    return `包含 ${display_name}`;
+  }
   return `包含 ${selections.length} 个内容范围`;
 }
 
@@ -272,7 +287,7 @@ function renderSourceOverview(
 ): string {
   const visibleScopes = resource.scopes.filter((summary) => summary.scope.lifecycle !== "deleted");
   const state = sourceStatusLabel(resource.scopes);
-  return `<section class="resource-overview" aria-labelledby="resource-title"><header class="resource-overview-header"><div class="resource-overview-heading"><h2 id="resource-title">${escapeHtml(resource.source.name)}</h2><p>${escapeHtml(formatSourcePath(resource.source.path))}</p></div><div class="resource-overview-actions"><button type="button" class="secondary-button resource-edit-source-button" data-action="edit-source" data-source-id="${escapeHtml(resource.source.id)}"><i data-lucide="plus"></i><span>新建范围</span></button></div></header><dl class="resource-facts resource-facts-source"><div><dt>同步状态</dt><dd><span class="resource-fact-status fact-state-${resourceStateClass(state)}">${escapeHtml(state)}</span></dd></div><div><dt>最近更新</dt><dd>${escapeHtml(latestScopeUpdate(resource.scopes))}</dd></div></dl><section class="resource-summary"><div class="resource-section-heading"><h3>同步范围</h3><span>${visibleScopes.length}</span></div>${renderScopeRows(resource, targets)}</section></section>`;
+  return `<section class="resource-overview" aria-labelledby="resource-title"><header class="resource-overview-header"><div class="resource-overview-heading"><h2 id="resource-title">${escapeHtml(resource.source.name)}</h2><p>${escapeHtml(formatSourcePath(resource.source.path))}${resource.source.type === "local_directory" ? "" : ` · ${sourceType(resource.source)}`}</p></div><div class="resource-overview-actions"><button type="button" class="secondary-button resource-edit-source-button" data-action="edit-source" data-source-id="${escapeHtml(resource.source.id)}"><i data-lucide="plus"></i><span>新建范围</span></button></div></header><dl class="resource-facts resource-facts-source"><div><dt>同步状态</dt><dd><span class="resource-fact-status fact-state-${resourceStateClass(state)}">${escapeHtml(state)}</span></dd></div><div><dt>最近更新</dt><dd>${escapeHtml(latestScopeUpdate(resource.scopes))}</dd></div></dl><section class="resource-summary"><div class="resource-section-heading"><h3>同步范围</h3><span>${visibleScopes.length}</span></div>${renderScopeRows(resource, targets)}</section></section>`;
 }
 
 function renderTargetConfiguration(target: ConnectedTarget): string {
@@ -305,7 +320,7 @@ function renderResourceList(resources: SourceResource[], category: ResourceCateg
     if (resource.kind === "source") {
       const visibleScopes = resource.scopes.filter((summary) => summary.scope.lifecycle !== "deleted");
       const state = sourceStatusLabel(resource.scopes);
-      return `<li><button type="button" class="resource-list-row" data-action="select-resource" data-resource-id="${escapeHtml(resource.id)}" ${selected ? 'aria-current="true"' : ""}><span class="resource-list-icon" aria-hidden="true"><i data-lucide="folder-open"></i></span><strong class="resource-list-name">${escapeHtml(resource.source.name)}</strong><span class="resource-list-state source-state-${resourceStateClass(state)}">${escapeHtml(state)}</span><span class="resource-list-meta">本地目录 · ${visibleScopes.length} 个同步范围</span><span class="resource-list-path">${escapeHtml(formatSourcePath(resource.source.path))}</span></button></li>`;
+      return `<li><button type="button" class="resource-list-row" data-action="select-resource" data-resource-id="${escapeHtml(resource.id)}" ${selected ? 'aria-current="true"' : ""}><span class="resource-list-icon" aria-hidden="true"><i data-lucide="${resource.source.type === "local_directory" ? "folder-open" : "file-text"}"></i></span><strong class="resource-list-name">${escapeHtml(resource.source.name)}</strong><span class="resource-list-state source-state-${resourceStateClass(state)}">${escapeHtml(state)}</span><span class="resource-list-meta">${sourceType(resource.source)} · ${visibleScopes.length} 个同步范围</span><span class="resource-list-path">${escapeHtml(formatSourcePath(resource.source.path))}</span></button></li>`;
     }
     const state = targetStatusLabel(resource.target);
     return `<li><button type="button" class="resource-list-row" data-action="select-resource" data-resource-id="${escapeHtml(resource.id)}" ${selected ? 'aria-current="true"' : ""}><span class="resource-list-icon resource-list-icon-target" aria-hidden="true"><i data-lucide="git-branch"></i></span><strong class="resource-list-name">${escapeHtml(resource.target.repository)}</strong><span class="resource-list-state target-state-${resourceStateClass(state)}">${escapeHtml(state)}</span><span class="resource-list-meta">GitHub · ${resource.boundScopeCount} 个同步范围</span><span class="resource-list-path">${escapeHtml(resource.target.default_branch)} · ${resource.target.visibility === "private" ? "私有仓库" : "公开仓库"}</span></button></li>`;
@@ -323,7 +338,7 @@ function renderActionDialog(
   loadingRepositories: boolean,
 ): string {
   if (panel === "add-source") {
-    return `<dialog class="resource-action-dialog" data-resource-action-dialog aria-labelledby="add-source-title"><form id="add-source-form" class="resource-dialog-form"><header class="resource-dialog-header"><span class="resource-dialog-icon" aria-hidden="true"><i data-lucide="folder-plus"></i></span><h2 id="add-source-title">添加内容来源</h2><button type="button" class="icon-button resource-dialog-close" data-action="close-resource-action" aria-label="关闭添加内容来源" title="关闭"><i data-lucide="x"></i></button></header><div class="resource-dialog-body"><label class="resource-dialog-field"><span>目录路径</span><input name="path" required autocomplete="off" placeholder="例如：/Users/you/Documents/blog 或 C:\\Users\\you\\Documents\\blog…" /></label><label class="resource-dialog-field"><span>显示名称 <small>可选</small></span><input name="name" autocomplete="off" placeholder="留空时使用目录名…" /></label>${message ? `<p class="resource-message" role="status" aria-live="polite">${escapeHtml(message)}</p>` : ""}</div><footer class="resource-dialog-actions"><button type="button" class="secondary-button" data-action="close-resource-action">取消</button><button type="submit" class="task-primary-button"><i data-lucide="plus"></i><span>添加来源</span></button></footer></form></dialog>`;
+    return `<dialog class="resource-action-dialog" data-resource-action-dialog aria-labelledby="add-source-title"><form id="add-source-form" class="resource-dialog-form"><header class="resource-dialog-header"><span class="resource-dialog-icon" aria-hidden="true"><i data-lucide="folder-plus"></i></span><h2 id="add-source-title">添加内容来源</h2><button type="button" class="icon-button resource-dialog-close" data-action="close-resource-action" aria-label="关闭添加内容来源" title="关闭"><i data-lucide="x"></i></button></header><div class="resource-dialog-body"><label class="resource-dialog-field"><span>目录路径</span><input name="path" required autocomplete="off" placeholder="例如：/Users/you/Documents/blog 或 C:\\Users\\you\\Documents\\blog…" /></label><label class="resource-dialog-field"><span>显示名称 <small>可选</small></span><input name="name" autocomplete="off" placeholder="留空时使用目录名…" /></label>${message ? `<p class="resource-message" role="status" aria-live="polite">${escapeHtml(message)}</p>` : ""}</div><footer class="resource-dialog-actions"><button type="button" class="secondary-button" data-action="show-feishu-source">飞书文档或知识库</button><button type="submit" class="task-primary-button"><i data-lucide="plus"></i><span>添加来源</span></button></footer></form></dialog>`;
   }
   if (panel === "connect-target") {
     const options = repositories.length
@@ -360,14 +375,14 @@ export function renderResources(
     return renderResourcesPage(`<div class="sources-error" role="alert"><strong>资源加载失败</strong><span>${escapeHtml(state.message)}</span><button type="button" data-action="retry">重试</button></div>${actionDialog}`);
   }
   if (state.status === "empty") {
-    return renderResourcesPage(`<section class="resource-empty-state">${renderInkIllustration("publish")}<h2>从一个内容来源开始</h2><p>添加本地目录后，再创建同步范围并连接发布目标。</p></section>${actionDialog}`);
+    return renderResourcesPage(`<section class="resource-empty-state">${renderInkIllustration("publish")}<h2>从一个内容来源开始</h2><p>添加本地目录或飞书来源后，再创建同步范围并连接发布目标。</p></section>${actionDialog}`);
   }
   const resources = resourcesFor(state.sources, state.scopes, state.targets);
   const categoryResources = resourcesForCategory(resources, category);
   const selected = categoryResources.find((resource) => resource.id === selectedResourceId) ?? categoryResources[0];
   const empty = categoryResources.length === 0;
   const emptyDetail = category === "sources"
-    ? '<section class="resource-empty-state">' + renderInkIllustration("publish") + '<h2>还没有内容来源</h2><p>添加本地目录后，再创建同步范围。</p><button type="button" class="task-primary-button" data-action="add-source">添加来源</button></section>'
+    ? '<section class="resource-empty-state">' + renderInkIllustration("publish") + '<h2>还没有内容来源</h2><p>添加本地目录或飞书来源后，再创建同步范围。</p><button type="button" class="task-primary-button" data-action="add-source">添加来源</button></section>'
     : '<section class="resource-empty-state">' + renderInkIllustration("publish") + '<h2>还没有发布目标</h2><p>连接 GitHub 仓库后，可将同步范围发布到目标。</p><button type="button" class="secondary-button" data-action="connect-target">连接发布目标</button></section>';
   return renderResourcesPage(`${state.status === "ready" ? renderResourceTabs(resources, category) : ""}<div class="resource-layout">${renderResourceList(resources, category, selected?.id)}<section class="resource-overview-region" aria-label="资源详情">${empty ? emptyDetail : selected ? renderResourceOverview(selected, state.targets) : ""}</section></div>${actionDialog}`);
 }
@@ -397,6 +412,7 @@ export function mountSources(
   let generation = 0;
   let category: ResourceCategory = "sources";
   let initialCategoryResolved = false;
+  let renderDeferred = false;
   const resources = () => state.status === "ready"
     ? resourcesFor(state.sources, state.scopes, state.targets)
     : [];
@@ -409,6 +425,9 @@ export function mountSources(
   };
   const render = () => {
     if (!isActive()) return;
+    const picker = root.querySelector?.<HTMLDialogElement>("[data-feishu-picker]");
+    if (picker?.open) { renderDeferred = true; return; }
+    renderDeferred = false;
     root.innerHTML = renderResources(state, category, selectedResourceId, panel, repositories, selectedRepository, message, loadingRepositories);
     hydrate();
     const dialog = root.querySelector?.("[data-resource-action-dialog]") as HTMLDialogElement | null | undefined;
@@ -519,7 +538,7 @@ export function mountSources(
   });
   root.addEventListener("click", (event) => {
     const target = (event.target as HTMLElement).closest<HTMLElement>("[data-action]");
-    if (!target) return;
+    if (!target || !isActive() || target.closest("[data-feishu-picker]")) return;
     const action = target.dataset.action;
     if (action === "retry") {
       void refresh();
@@ -537,6 +556,27 @@ export function mountSources(
       if (nextCategory === "sources" || nextCategory === "targets") {
         selectCategory(nextCategory);
       }
+      return;
+    }
+    if (action === "show-feishu-source") {
+      panel = undefined;
+      message = "";
+      const localDialog = target.closest<HTMLDialogElement>("dialog");
+      localDialog?.close();
+      localDialog?.remove();
+      openFeishuSourcePicker({
+        host: root,
+        api,
+        isActive,
+        hydrate,
+        onClosed: () => { if (renderDeferred) render(); },
+        alreadyAdded: () => state.status === "ready" ? state.sources : [],
+        onAdded: (source) => {
+          category = "sources";
+          selectedResourceId = source.id;
+          void refresh();
+        },
+      });
       return;
     }
     if (action === "add-source") {
