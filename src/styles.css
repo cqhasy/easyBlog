@@ -54,7 +54,7 @@
   --card-paint: transparent;
   --card-ink: var(--ink-line);
   --ink-stain: var(--surface-wash);
-  --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='g' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .2  0 0 0 0 .18  0 0 0 0 .15  .2 0 0 0 -.06'/%3E%3C/filter%3E%3Cfilter id='f' x='0' y='0'%3E%3CfeTurbulence type='turbulence' baseFrequency='.006 .05' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .2  0 0 0 0 .18  0 0 0 0 .15  0 0 0 -.5 .08'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23g)'/%3E%3Crect width='240' height='240' filter='url(%23f)'/%3E%3C/svg%3E");
+  --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='480'%3E%3Cfilter id='m' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.007' numOctaves='3' seed='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .32  0 0 0 0 .29  0 0 0 0 .24  .16 0 0 0 -.05'/%3E%3C/filter%3E%3Crect width='480' height='480' filter='url(%23m)'/%3E%3C/svg%3E");
 
   --font-body: "Avenir Next", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
   --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", Georgia, serif;
@@ -129,10 +129,10 @@ select {
 label { color: var(--text); display: grid; font-size: var(--text-small); font-weight: 600; gap: 8px; }
 
 /* Buttons share one skeleton; variants only change the ink. The primary
-   action is one swipe of ink, secondary actions an ink outline, quiet
+   action is a deep ink wash, secondary actions a fine brush outline, quiet
    actions no stroke at all. Hover deepens the ink; nothing moves. */
 button {
-  --ink-shape: swipe;
+  --ink-shape: wash;
   --btn-ink: var(--accent);
   --btn-ink-hover: var(--accent-strong);
   --btn-bg: transparent;
@@ -384,7 +384,7 @@ button > svg.ink-stroke { height: 100%; width: 100%; }
 .dashboard-sources > header { align-items: baseline; display: flex; justify-content: space-between; margin-bottom: 12px; }
 .dashboard-sources h2 { font-size: var(--text-title); font-weight: 600; margin: 0; }
 .dashboard-sources > header span { color: var(--muted); font-size: var(--text-caption); font-variant-numeric: tabular-nums; }
-.dashboard-sources ul { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); list-style: none; margin: 0; padding: 0; }
+.dashboard-sources ul { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); list-style: none; margin: 0; padding: 0; }
 .dashboard-source-row {
   align-items: center;
   border-radius: var(--radius-card);

@@ -32,7 +32,7 @@ export function renderInkScene(): string {
     + `<filter id="scene-bleed" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".006" numOctaves="3" seed="3" result="warp"/><feDisplacementMap in="SourceGraphic" in2="warp" scale="36" xChannelSelector="R" yChannelSelector="G" result="shape"/><feGaussianBlur in="shape" stdDeviation="14"/></filter>`
     + `<filter id="scene-grain" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">`
     + `<feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="8" result="fine"/>`
-    + `<feColorMatrix in="fine" type="matrix" values="0 0 0 0 .17  0 0 0 0 .17  0 0 0 0 .17  .26 0 0 0 -.1"/>`
+    + `<feColorMatrix in="fine" type="matrix" values="0 0 0 0 .17  0 0 0 0 .17  0 0 0 0 .17  .12 0 0 0 -.045"/>`
     + `</filter></defs>`
     + `<rect width="1600" height="1000" fill="url(#scene-paper-tone)"/>`
     + washes.map((d) => `<path d="${d}" fill="#d9d3c8" opacity=".55" filter="url(#scene-bleed)"/>`).join("")
@@ -135,7 +135,7 @@ const illustrations: Record<InkIllustration, () => [wash: string, ink: string]> 
 
 export function renderInkIllustration(kind: InkIllustration): string {
   const [wash, ink] = illustrations[kind]();
-  return `<svg class="ink-illustration" viewBox="0 0 240 132" aria-hidden="true" focusable="false"><g filter="url(#ink-pool)">${wash}</g><g filter="url(#ink-dry)">${ink}</g></svg>`;
+  return `<svg class="ink-illustration" viewBox="0 0 240 132" aria-hidden="true" focusable="false"><g filter="url(#ink-wash)">${wash}</g><g filter="url(#ink-line)">${ink}</g></svg>`;
 }
 
 export function mountInkLayer(host: HTMLElement): void {

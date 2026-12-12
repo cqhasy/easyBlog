@@ -1,13 +1,16 @@
 import { getStroke } from "perfect-freehand";
 
-/* Brush strokes for the whole UI. Lines are real variable-width strokes from
-   perfect-freehand: pressed at the start, wandering, lifted dry, the tail
-   splitting into bristles (飞白). Stains are deformed polygons layered at low
-   opacity (Tyler Hobbs' watercolor method) and run through a filter that
-   pools pigment at the rim. A dry-brush filter gives every line paper tooth.
+/* Brush work for the whole UI, in two media.
+   Lines are fine pen-and-brush strokes from perfect-freehand: pressed at the
+   start, swelling and thinning, lifted at the end, with a faint halo where
+   the ink soaks into the paper.
+   Washes are transparent watercolour: several slightly different deformed
+   copies of one shape (Tyler Hobbs' layering) so the edge is soft and the
+   middle builds up, run through a filter that bleeds the edge and pools a
+   little darker pigment just inside it. No grain, no speckle.
    Colour comes from CSS (--ink-fill, --ink-stain), so state stays in CSS. */
 
-export type BrushShape = "frame" | "outline" | "swipe" | "dab" | "blot" | "enso" | "dot" | "underline";
+export type BrushShape = "frame" | "outline" | "wash" | "dab" | "blot" | "enso" | "dot" | "underline";
 
 type Point = [number, number, number];
 type Flat = [number, number];
@@ -61,8 +64,8 @@ export function stroke(points: Point[], options: StrokeOptions): string {
   return outlineToPath(getStroke(points, {
     size: options.size,
     thinning: options.thinning ?? .6,
-    smoothing: .62,
-    streamline: .35,
+    smoothing: .7,
+    streamline: .4,
     simulatePressure: false,
     start: { taper: options.taperStart ?? 0, cap: true },
     end: { taper: options.taperEnd ?? 0, cap: true },
@@ -70,12 +73,12 @@ export function stroke(points: Point[], options: StrokeOptions): string {
   }));
 }
 
-/* Press, wander, lift: the pressure curve of one unhurried stroke. */
-function pressure(t: number, random: Random, phase: number): number {
-  const press = t < .05 ? 1.15 - t * 2 : 1;
-  const lift = Math.min(1, (1 - t) / .22);
-  const wander = .16 * Math.sin(t * 7 + phase) + .08 * Math.sin(t * 23 + phase * 2) + (random() - .5) * .08;
-  return Math.max(.1, Math.min(1, (.6 + wander) * press * (.3 + .7 * lift)));
+/* Press, swell, lift: the pressure curve of one unhurried stroke. */
+function pressure(t: number, phase: number): number {
+  const press = Math.min(1, t / .08);
+  const lift = Math.min(1, (1 - t) / .25);
+  const swell = .14 * Math.sin(t * 5 + phase) + .06 * Math.sin(t * 13 + phase * 2);
+  return Math.max(.12, (.62 + swell) * (.4 + .6 * press) * (.25 + .75 * lift));
 }
 
 function normals(points: Flat[]): Flat[] {
@@ -87,33 +90,31 @@ function normals(points: Flat[]): Flat[] {
   });
 }
 
-/* One hand-held line: drifts off the guide path a little and gets a
-   press-wander-lift pressure curve. */
+/* One hand-held line: drifts gently off the guide path. */
 function handLine(path: Flat[], random: Random, drift: number): Point[] {
   const phase = random() * 6;
   const nn = normals(path);
   return path.map(([x, y], i) => {
     const t = i / Math.max(1, path.length - 1);
-    const offset = drift * (Math.sin(t * 5 + phase) * .7 + Math.sin(t * 13 + phase * 1.7) * .3);
-    return [x + nn[i][0] * offset, y + nn[i][1] * offset, pressure(t, random, phase)];
+    const offset = drift * Math.sin(t * 3.4 + phase);
+    return [x + nn[i][0] * offset, y + nn[i][1] * offset, pressure(t, phase)];
   });
 }
 
-/* A stroke whose tail splits into separate bristles that run out of ink at
-   different lengths. */
-function bristleStroke(points: Point[], size: number, random: Random, bodyEnd = .72, count = 6): string[] {
+/* A stroke whose tail thins into a few fine hairs as the brush runs dry. */
+function hairTail(points: Point[], size: number, random: Random, bodyEnd: number, count: number): string[] {
   const split = Math.max(2, Math.floor(points.length * bodyEnd));
-  const out = [stroke(points.slice(0, split + 1), { size, thinning: .45, taperStart: size * .2, taperEnd: size * .35 })];
+  const out = [stroke(points.slice(0, split + 1), { size, thinning: .55, taperStart: size, taperEnd: size * .8 })];
   const nn = normals(points.map(([x, y]) => [x, y] as Flat));
   for (let i = 0; i < count; i += 1) {
-    const offset = ((i + .5) / count - .5) * size * .8 + gauss(random) * size * .04;
-    const end = split + Math.max(2, Math.floor((points.length - 1 - split) * (.45 + random() * .55)));
-    const bristle = points.slice(split - 2, end + 1).map(([x, y, p], j, all): Point => {
-      const k = split - 2 + j;
-      return [x + nn[k][0] * offset, y + nn[k][1] * offset, p * (1 - .6 * j / all.length)];
+    const offset = ((i + .5) / count - .5) * size * .55;
+    const end = split + Math.max(2, Math.floor((points.length - 1 - split) * (.6 + random() * .4)));
+    const hair = points.slice(split - 3, end + 1).map(([x, y, p], j, all): Point => {
+      const k = split - 3 + j;
+      return [x + nn[k][0] * offset, y + nn[k][1] * offset, p * (1 - .5 * j / all.length)];
     });
-    const width = size * (.1 + random() * .1);
-    out.push(stroke(bristle, { size: width, thinning: .5, taperEnd: width * 8 }));
+    const width = size * (.16 + random() * .08);
+    out.push(stroke(hair, { size: width, thinning: .4, taperEnd: width * 12 }));
   }
   return out;
 }
@@ -129,14 +130,14 @@ function deform(polygon: Flat[], depth: number, spread: number, random: Random):
     current.forEach((a, i) => {
       const b = current[(i + 1) % current.length];
       const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      const at = Math.min(.8, Math.max(.2, .5 + gauss(random) * .12));
+      const at = Math.min(.75, Math.max(.25, .5 + gauss(random) * .1));
       const mx = a[0] + (b[0] - a[0]) * at;
       const my = a[1] + (b[1] - a[1]) * at;
       let nx = -(b[1] - a[1]) / (length || 1);
       let ny = (b[0] - a[0]) / (length || 1);
       if (nx * (mx - cx) + ny * (my - cy) < 0) { nx = -nx; ny = -ny; }
-      const turn = gauss(random) * .35;
-      const push = Math.abs(gauss(random)) * length * spread;
+      const turn = gauss(random) * .3;
+      const push = gauss(random) * length * spread;
       next.push(a, [mx + (nx * Math.cos(turn) - ny * Math.sin(turn)) * push, my + (nx * Math.sin(turn) + ny * Math.cos(turn)) * push]);
     });
     current = next;
@@ -144,25 +145,34 @@ function deform(polygon: Flat[], depth: number, spread: number, random: Random):
   return current;
 }
 
-function polygonPath(points: Flat[]): string {
-  return `M${points.map(([x, y]) => `${r1(x)} ${r1(y)}`).join(" L")} Z`;
+/* Closed smooth path through the points (quadratic curves between midpoints). */
+function smoothPath(points: Flat[]): string {
+  const mid = (a: Flat, b: Flat) => `${r1((a[0] + b[0]) / 2)} ${r1((a[1] + b[1]) / 2)}`;
+  let d = `M${mid(points[points.length - 1], points[0])}`;
+  points.forEach((point, i) => {
+    d += ` Q${r1(point[0])} ${r1(point[1])} ${mid(point, points[(i + 1) % points.length])}`;
+  });
+  return `${d} Z`;
 }
 
-/* A pale stain: a few deformed copies of one base shape, so the edge is soft
-   where they disagree and the middle builds up. */
-export function stain(cx: number, cy: number, rx: number, ry: number, random: Random, layers = 4, className = "ink-stain"): string {
-  const sides = 9;
-  const shrink = .78;
+function layered(base: Flat[], layers: number, opacity: number, spread: number, random: Random, className?: string): string {
+  const cls = className ? ` class="${className}"` : "";
+  return Array.from({ length: layers }, () => `<path${cls} fill-opacity="${opacity}" d="${smoothPath(deform(base, 2, spread, random))}"/>`).join("");
+}
+
+/* A pale watercolour stain round a centre. */
+export function stain(cx: number, cy: number, rx: number, ry: number, random: Random, layers = 5, className = "ink-stain"): string {
+  const sides = 8;
   const base = deform(Array.from({ length: sides }, (_, i): Flat => {
     const angle = (i / sides) * Math.PI * 2 + random();
-    return [cx + Math.cos(angle) * rx * shrink, cy + Math.sin(angle) * ry * shrink];
-  }), 3, .16, random);
-  return Array.from({ length: layers }, () => `<path class="${className}" fill-opacity="${r1(.9 / layers + .12)}" d="${polygonPath(deform(base, 2, .1, random))}"/>`).join("");
+    return [cx + Math.cos(angle) * rx * .86, cy + Math.sin(angle) * ry * .86];
+  }), 2, .12, random);
+  return layered(base, layers, r1(1.6 / layers), .08, random, className);
 }
 
 /* Points round a rounded rectangle, clockwise from just after the top-left
-   corner, plus where each corner arc starts. */
-function roundedRect(width: number, height: number, radius: number, inset: number): { path: Flat[]; marks: number[] } {
+   corner, plus where each corner arc starts and ends. */
+function roundedRect(width: number, height: number, radius: number, inset: number, spacing = 6): { path: Flat[]; marks: number[] } {
   const left = inset;
   const top = inset;
   const right = width - inset;
@@ -171,12 +181,12 @@ function roundedRect(width: number, height: number, radius: number, inset: numbe
   const path: Flat[] = [];
   const marks: number[] = [];
   const line = (x0: number, y0: number, x1: number, y1: number) => {
-    const steps = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / 6));
+    const steps = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / spacing));
     for (let i = 0; i < steps; i += 1) path.push([x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps]);
   };
   const arc = (cx: number, cy: number, from: number) => {
     marks.push(path.length);
-    const steps = Math.max(3, Math.round(r / 2.5));
+    const steps = Math.max(2, Math.round(r * 1.57 / spacing));
     for (let i = 0; i < steps; i += 1) {
       const angle = from + (Math.PI / 2) * i / steps;
       path.push([cx + Math.cos(angle) * r, cy + Math.sin(angle) * r]);
@@ -203,85 +213,66 @@ function extend(path: Flat[], by: number): Flat[] {
 }
 
 /* A box drawn the way a painter draws one: a left stroke, a 横折 over the top
-   and down the right, and a bottom stroke that overruns the corner. */
+   and down the right, and a bottom stroke that just overruns the corner. */
 function boxStrokes(width: number, height: number, radius: number, size: number, random: Random): string[] {
-  const { path, marks } = roundedRect(width, height, radius, size * .7);
+  const { path, marks } = roundedRect(width, height, radius, size);
   const mid = (from: number, to: number) => Math.round((from + to) / 2);
   const brMid = mid(marks[2], marks[3]);
   const blMid = mid(marks[4], marks[5]);
   const tlMid = mid(marks[6], marks[7]);
   const fold = [...path.slice(tlMid - 1), ...path.slice(0, brMid + 1)];
-  const bottomLine = extend(path.slice(brMid - 1, blMid + 1).reverse(), 2 + random() * 4);
-  const leftLine = extend(path.slice(blMid, tlMid + 2).reverse(), random() * 3);
-  const options = { size, thinning: .62, taperStart: size * 2, taperEnd: size * 10 };
-  return [leftLine, fold, bottomLine].map((line) => stroke(handLine(line, random, .8), options));
+  const bottomLine = extend(path.slice(brMid - 1, blMid + 1).reverse(), 1 + random() * 2);
+  const leftLine = path.slice(blMid, tlMid + 2).reverse();
+  const options = { size, thinning: .55, taperStart: size * 4, taperEnd: size * 14 };
+  return [leftLine, fold, bottomLine].map((line) => stroke(handLine(line, random, .45), options));
 }
 
-function dryGroup(paths: string[]): string {
-  return `<g filter="url(#ink-dry)">${paths.map((d) => `<path d="${d}"/>`).join("")}</g>`;
+/* A watercolour wash filling a rounded box: its outline loosened a little,
+   laid down in a few transparent passes. */
+function boxWash(width: number, height: number, radius: number, random: Random, layers: number, opacity: number): string {
+  const spacing = Math.max(4, Math.min(width, height) / 3);
+  const base = deform(roundedRect(width, height, radius, 1.5, spacing).path, 1, .05, random);
+  return layered(base, layers, opacity, .035, random);
 }
 
-function poolGroup(content: string, height: number): string {
-  return `<g filter="url(#${height < 28 ? "ink-pool-sm" : "ink-pool"})">${content}</g>`;
+function lineGroup(paths: string[]): string {
+  return `<g filter="url(#ink-line)">${paths.map((d) => `<path d="${d}"/>`).join("")}</g>`;
+}
+
+function washGroup(content: string, height: number): string {
+  return `<g filter="url(#${height < 28 ? "ink-wash-sm" : "ink-wash"})">${content}</g>`;
 }
 
 const shapes: Record<BrushShape, (width: number, height: number, random: Random, radius: number) => string> = {
-  frame: (width, height, random, radius) => dryGroup(boxStrokes(width, height, radius, 2.6, random)),
-  outline: (width, height, random) => dryGroup(boxStrokes(width, height, height / 2, 2.1, random)),
-  swipe: (width, height, random) => {
-    const size = height * .9;
-    const start = size * .42;
-    const end = width + size * .3;
-    const phase = random() * 6;
-    const points: Point[] = Array.from({ length: 26 }, (_, i) => {
-      const t = i / 25;
-      const y = height / 2 + Math.sin(t * 2.6 + phase) * height * .04 - (t < .06 ? (.06 - t) * height * .8 : 0);
-      return [start + (end - start) * t, y, Math.min(1, .95 - .15 * t + .06 * Math.sin(t * 9 + phase))];
-    });
-    return dryGroup(bristleStroke(points, size, random, .82, 7));
-  },
-  dab: (width, height, random) => {
-    const size = height * .92;
-    const start = Math.min(size * .5, width / 2);
-    const end = Math.max(width - size * .4, start + 1);
-    const points: Point[] = Array.from({ length: 12 }, (_, i) => {
-      const t = i / 11;
-      return [start + (end - start) * t, height / 2 + gauss(random) * height * .03, .85 - .2 * t];
-    });
-    return poolGroup(`<path d="${stroke(points, { size, thinning: .25, taperEnd: size * .8 })}"/>`, height);
-  },
-  blot: (width, height, random) => poolGroup(stain(width / 2, height / 2, width * .5, height * .5, random, 4, "ink-blot"), height),
+  frame: (width, height, random, radius) => lineGroup(boxStrokes(width, height, radius, 1.7, random)),
+  outline: (width, height, random) => lineGroup(boxStrokes(width, height, height / 2, 1.5, random)),
+  wash: (width, height, random) => washGroup(boxWash(width, height, height / 2, random, 3, .6), height),
+  dab: (width, height, random) => washGroup(boxWash(width, height, height / 2, random, 4, .42), height),
+  blot: (width, height, random) => washGroup(stain(width / 2, height / 2, width * .5, height * .5, random, 5, "ink-blot"), height),
   enso: (width, height, random) => {
-    const size = Math.max(3, Math.min(width, height) * .09);
-    const radius = Math.min(width, height) / 2 - size * .8;
+    const size = Math.max(2.4, Math.min(width, height) * .07);
+    const radius = Math.min(width, height) / 2 - size;
     const cx = width / 2;
     const cy = height / 2;
     const from = -Math.PI * .62 + (random() - .5) * .3;
-    const sweep = Math.PI * 1.86;
+    const sweep = Math.PI * 1.84;
     const points: Point[] = Array.from({ length: 56 }, (_, i) => {
       const t = i / 55;
       const angle = from + sweep * t;
-      const wobble = 1 + Math.sin(t * 7 + from) * .03;
-      return [cx + Math.cos(angle) * radius * wobble, cy + Math.sin(angle) * radius * wobble, Math.max(.2, 1 - .5 * t)];
+      const wobble = 1 + Math.sin(t * 6 + from) * .02;
+      return [cx + Math.cos(angle) * radius * wobble, cy + Math.sin(angle) * radius * wobble, Math.max(.25, .95 - .45 * t)];
     });
-    return poolGroup(stain(cx + radius * .1, cy + radius * .08, radius * 1.05, radius * .95, random, 4), height)
-      + dryGroup(bristleStroke(points, size, random, .7, 5));
+    return washGroup(stain(cx + radius * .08, cy + radius * .06, radius * 1.02, radius * .94, random, 5), height)
+      + lineGroup(hairTail(points, size, random, .74, 3));
   },
-  dot: (width, height, random) => {
-    const size = Math.min(width, height) * .9;
-    const tilt = (random() - .5) * .3;
-    return dryGroup([stroke([
-      [width * .36, height * (.44 - tilt), .7],
-      [width * .5, height * .5, 1],
-      [width * .64, height * (.56 + tilt), .55],
-    ], { size, thinning: .4 })]);
-  },
+  dot: (width, height, random) => washGroup(stain(width / 2, height / 2, width * .55, height * .5, random, 3, "ink-blot"), height),
   underline: (width, height, random) => {
-    const points: Point[] = Array.from({ length: 16 }, (_, i) => {
-      const t = i / 15;
-      return [2 + (width + 4) * t, height * .62 - t * height * .28 + gauss(random) * .2, Math.max(.3, 1 - .35 * t)];
+    const phase = random() * 6;
+    const points: Point[] = Array.from({ length: 18 }, (_, i) => {
+      const t = i / 17;
+      return [2 + (width + 2) * t, height * .6 - t * height * .24 + Math.sin(t * 4 + phase) * .3, Math.max(.3, .95 - .4 * t)];
     });
-    return dryGroup(bristleStroke(points, height * .78, random, .62, 4));
+    return lineGroup(hairTail(points, height * .7, random, .66, 3));
   },
 };
 
@@ -289,37 +280,34 @@ export function renderBrush(shape: BrushShape, width: number, height: number, se
   return shapes[shape](width, height, seededRandom(seed), radius);
 }
 
-/* Shared filters. ink-dry roughens edges along paper fibres and lets the
-   paper's tooth break the ink. ink-pool bleeds a stain's edge, pools darker
-   pigment just inside it (the shape minus its own blur, gated by slow noise
-   so it comes and goes) and granulates the body. */
+/* Shared filters.
+   ink-line: the crisp stroke over a faint blurred copy of itself, the halo
+   wet ink leaves as it soaks into paper.
+   ink-wash: a slow, smooth warp so the edge drifts like wet paint, a soft
+   edge, and slightly denser pigment pooled just inside the edge (the shape
+   minus its own blur), present along some stretches and not others. */
 export const BRUSH_FILTERS = `<svg id="${DEFS_ID}" width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden"><defs>`
-  + `<filter id="ink-dry" x="-10%" y="-30%" width="120%" height="160%" color-interpolation-filters="sRGB">`
-  + `<feTurbulence type="fractalNoise" baseFrequency=".09" numOctaves="2" seed="5" result="fibre"/>`
-  + `<feDisplacementMap in="SourceGraphic" in2="fibre" scale="2.6" xChannelSelector="R" yChannelSelector="G" result="rough"/>`
-  + `<feTurbulence type="fractalNoise" baseFrequency=".75" numOctaves="2" seed="2" result="tooth"/>`
-  + `<feColorMatrix in="tooth" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  2.8 0 0 0 -.62" result="toothAlpha"/>`
-  + `<feComposite in="rough" in2="toothAlpha" operator="in"/>`
+  + `<filter id="ink-line" x="-10%" y="-40%" width="120%" height="180%" color-interpolation-filters="sRGB">`
+  + `<feGaussianBlur in="SourceGraphic" stdDeviation="1.2" result="halo"/>`
+  + `<feComponentTransfer in="halo" result="soak"><feFuncA type="linear" slope=".35"/></feComponentTransfer>`
+  + `<feMerge><feMergeNode in="soak"/><feMergeNode in="SourceGraphic"/></feMerge>`
   + `</filter>`
-  + poolFilter("ink-pool", 6, .05, .7, 3.2)
-  + poolFilter("ink-pool-sm", 2.4, .12, .35, 1.4)
+  + washFilter("ink-wash", .022, 5, .9, 4)
+  + washFilter("ink-wash-sm", .05, 2, .5, 1.8)
   + `</defs></svg>`;
 
-function poolFilter(id: string, bleed: number, fibre: number, wet: number, rim: number): string {
-  return `<filter id="${id}" x="-20%" y="-30%" width="140%" height="160%" color-interpolation-filters="sRGB">`
-    + `<feTurbulence type="fractalNoise" baseFrequency="${fibre}" numOctaves="3" seed="4" result="fibre"/>`
-    + `<feDisplacementMap in="SourceGraphic" in2="fibre" scale="${bleed}" xChannelSelector="R" yChannelSelector="G" result="bled"/>`
-    + `<feGaussianBlur in="bled" stdDeviation="${wet}" result="wet"/>`
+function washFilter(id: string, drift: number, warp: number, wet: number, rim: number): string {
+  return `<filter id="${id}" x="-20%" y="-40%" width="140%" height="180%" color-interpolation-filters="sRGB">`
+    + `<feTurbulence type="fractalNoise" baseFrequency="${drift}" numOctaves="2" seed="4" result="flow"/>`
+    + `<feDisplacementMap in="SourceGraphic" in2="flow" scale="${warp}" xChannelSelector="R" yChannelSelector="G" result="drifted"/>`
+    + `<feGaussianBlur in="drifted" stdDeviation="${wet}" result="wet"/>`
     + `<feGaussianBlur in="wet" stdDeviation="${rim}" result="spread"/>`
     + `<feComposite in="wet" in2="spread" operator="arithmetic" k2="1" k3="-1" result="rim"/>`
-    + `<feTurbulence type="fractalNoise" baseFrequency=".02" numOctaves="2" seed="9" result="slow"/>`
-    + `<feColorMatrix in="slow" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  3 0 0 0 -.7" result="slowAlpha"/>`
+    + `<feTurbulence type="fractalNoise" baseFrequency="${drift * .6}" numOctaves="1" seed="9" result="slow"/>`
+    + `<feColorMatrix in="slow" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1.8 0 0 0 -.3" result="slowAlpha"/>`
     + `<feComposite in="rim" in2="slowAlpha" operator="in" result="pool"/>`
-    + `<feColorMatrix in="pool" type="matrix" values=".8 0 0 0 0  0 .8 0 0 0  0 0 .8 0 0  0 0 0 2.4 0" result="darkPool"/>`
-    + `<feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" seed="3" result="grain"/>`
-    + `<feColorMatrix in="grain" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 0 0 0 .4" result="grainAlpha"/>`
-    + `<feComposite in="wet" in2="grainAlpha" operator="in" result="body"/>`
-    + `<feMerge><feMergeNode in="body"/><feMergeNode in="darkPool"/></feMerge>`
+    + `<feColorMatrix in="pool" type="matrix" values=".86 0 0 0 0  0 .86 0 0 0  0 0 .86 0 0  0 0 0 1.5 0" result="pooled"/>`
+    + `<feMerge><feMergeNode in="wet"/><feMergeNode in="pooled"/></feMerge>`
     + `</filter>`;
 }
 
