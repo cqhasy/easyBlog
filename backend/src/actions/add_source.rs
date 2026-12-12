@@ -11,13 +11,9 @@ use uuid::Uuid;
 mod tests {
     use super::*;
     use std::fs;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_root() -> std::path::PathBuf {
-        let suffix = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        let suffix = Uuid::new_v4();
         let root = std::env::temp_dir().join(format!("easyblog-add-source-{suffix}"));
         fs::create_dir_all(&root).unwrap();
         root
@@ -167,4 +163,58 @@ fn is_unique_constraint(error: &SqliteError) -> bool {
         SqliteError::SqliteFailure(details, _)
             if details.code == rusqlite::ErrorCode::ConstraintViolation
     )
+}
+
+pub fn add_feishu(
+    repository: &SourceRepository,
+    auth: &crate::providers::feishu::auth::FeishuAuth,
+    url: String,
+    name: Option<String>,
+) -> AppResult<Source> {
+    use crate::providers::feishu::{FeishuClient, FeishuSource, DOCUMENT};
+    let link = FeishuSource::parse(&url)?;
+    let existing = repository
+        .list()
+        .map_err(|_| AppError::new("storage_error", "Sources could not be loaded"))?;
+    if existing
+        .iter()
+        .filter(|source| source.r#type == link.kind)
+        .any(|source| {
+            FeishuSource::parse(&source.path).is_ok_and(|other| other.token == link.token)
+        })
+    {
+        return Err(AppError::new("duplicate_source", "已添加该飞书来源。"));
+    }
+    let client = FeishuClient::new(auth)?;
+    let title = if link.kind == DOCUMENT {
+        client.document_title(&link.token)?
+    } else {
+        client.wiki_node(&link.token)?.title
+    };
+    let source = Source {
+        id: Uuid::new_v4().to_string(),
+        path: link.url,
+        name: name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| {
+                if title.trim().is_empty() {
+                    "飞书来源".into()
+                } else {
+                    title
+                }
+            }),
+        r#type: link.kind.into(),
+        created_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
+    };
+    repository.insert(&source).map_err(|error| {
+        if is_unique_constraint(&error) {
+            AppError::new("duplicate_source", "已添加该飞书来源。")
+        } else {
+            AppError::new("storage_error", "Source could not be saved")
+        }
+    })?;
+    Ok(source)
 }

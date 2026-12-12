@@ -40,27 +40,44 @@ pub fn set_scope_lifecycle(
 }
 
 #[tauri::command]
-pub fn get_source_children(
+pub async fn get_source_children(
     state: State<'_, AppState>,
     source_id: String,
     parent: Option<SourceNodeRef>,
 ) -> AppResult<Vec<SourceTreeNode>> {
-    let source = state
-        .sources
-        .get(&source_id)
-        .map_err(|_| AppError::new("storage_error", "Source could not be loaded"))?
-        .ok_or_else(|| AppError::new("source_not_found", "Source no longer exists"))?;
-    if parent
-        .as_ref()
-        .is_some_and(|node| node.kind != "local_path")
-    {
-        return Err(AppError::new(
-            "invalid_scope_selection",
-            "Unsupported source node",
-        ));
-    }
-    LocalReader::new(source.path)
-        .map_err(|_| AppError::new("not_readable", "Source directory cannot be read"))?
-        .children(parent.as_ref().map(|node| node.value.as_str()))
-        .map_err(|_| AppError::new("not_readable", "Source directory cannot be read"))
+    let sources = state.sources.clone();
+    let auth = state.feishu.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let source = sources
+            .get(&source_id)
+            .map_err(|_| AppError::new("storage_error", "Source could not be loaded"))?
+            .ok_or_else(|| AppError::new("source_not_found", "Source no longer exists"))?;
+        if source.r#type != "local_directory" {
+            use crate::providers::feishu::{FeishuClient, FeishuSource, DOCUMENT};
+            let link = FeishuSource::parse(&source.path)?;
+            if link.kind == DOCUMENT {
+                return Ok(Vec::new());
+            }
+            return crate::sources::feishu::children(
+                &FeishuClient::new(&auth)?,
+                &link,
+                parent.as_ref(),
+            );
+        }
+        if parent
+            .as_ref()
+            .is_some_and(|node| node.kind != "local_path")
+        {
+            return Err(AppError::new(
+                "invalid_scope_selection",
+                "Unsupported source node",
+            ));
+        }
+        LocalReader::new(source.path)
+            .map_err(|_| AppError::new("not_readable", "Source directory cannot be read"))?
+            .children(parent.as_ref().map(|node| node.value.as_str()))
+            .map_err(|_| AppError::new("not_readable", "Source directory cannot be read"))
+    })
+    .await
+    .map_err(|_| AppError::new("source_task_failed", "无法读取来源，请重试。"))?
 }

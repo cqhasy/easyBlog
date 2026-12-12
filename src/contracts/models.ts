@@ -62,6 +62,7 @@ export interface ReleasePlan {
   batch: ReleaseBatch;
   status: "awaiting_confirmation";
   needs_configuration: boolean;
+  warnings?: Record<string, string[]>;
   diffs: FileDiff[];
 }
 export interface Publication {
@@ -97,7 +98,7 @@ export interface Source {
   id: string;
   path: string;
   name: string;
-  type: "local_directory";
+  type: "local_directory" | "feishu_document" | "feishu_wiki_node";
   created_at: string;
 }
 

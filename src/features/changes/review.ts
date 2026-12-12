@@ -16,7 +16,12 @@ export type ReviewState =
   | { status: "published"; plan: ReleasePlan; publication: Publication }
   | { status: "error"; message: string; recovery: "retry-preview" | "open-sources" | "back-to-changes" };
 
-export type ReviewContext = { scopeId: ScopeId; selectedChangeIds: string[]; activeChangeId: string };
+export type ReviewContext = {
+  scopeId: ScopeId;
+  selectedChangeIds: string[];
+  activeChangeId: string;
+  previousSelectedChangeIds?: string[];
+};
 export type ReviewNavigation = { backToChanges: (context: Pick<ReviewContext, "scopeId" | "selectedChangeIds">) => void; openSources: () => void };
 export type ReviewApi = Pick<ChangesApi, "listScopes" | "listChanges" | "listTargets"> & {
   activeReleasePreview?: (input: { scope_id: ScopeId }) => Promise<ReleasePlan | null>;
@@ -74,11 +79,7 @@ function renderIconButton(action: string, icon: string, label: string, disabled 
 
 function renderReviewNavigation(state: SelectedReviewState, disabled = false): string {
   const index = state.selectedChanges.findIndex((change) => change.id === state.activeChangeId);
-  const finalItem = index >= state.selectedChanges.length - 1;
-  const next = finalItem
-    ? `<button type="button" class="review-primary-button" data-action="preview-release" ${disabled ? "disabled" : ""}>${disabled ? "正在生成预览…" : "预览发布"}</button>`
-    : renderIconButton("next-review-change", "chevron-right", "查看下一项", disabled);
-  return `<div class="review-step-actions">${renderIconButton("previous-review-change", "chevron-left", "查看上一项", disabled || index <= 0)}${next}</div>`;
+  return `<div class="review-step-actions">${renderIconButton("previous-review-change", "chevron-left", "查看上一项", disabled || index <= 0)}${renderIconButton("next-review-change", "chevron-right", "查看下一项", disabled || index >= state.selectedChanges.length - 1)}</div>`;
 }
 
 type ParsedDiffLine = { kind: "addition" | "deletion" | "context"; oldLine: string; newLine: string; content: string };
@@ -159,13 +160,14 @@ function renderReviewContent(change: Change | undefined, plan?: ReleasePlan): st
   if (!change) return '<section class="review-content"><p class="review-muted">请选择一项变更。</p></section>';
   const diffs = displayedDiffs(change, plan);
   const targetPath = diffs[0]?.path;
-  const header = `<header class="review-article-header"><p class="review-kind">${escapeHtml(changeKindLabels[change.kind])}</p><div class="review-file-map"><code>${escapeHtml(change.source_path)}</code><i data-lucide="arrow-right" aria-hidden="true"></i>${targetPath ? `<code>${escapeHtml(targetPath)}</code>` : '<span>目标文件将在预览中生成</span>'}</div></header>`;
-  if (!plan) return `<section class="review-content">${header}<div class="review-body"><p class="review-muted">逐项确认后，生成发布预览以查看最终文件差异。</p></div></section>`;
+  const header = `<header class="review-article-header"><p class="review-kind">${escapeHtml(changeKindLabels[change.kind])}</p><div class="review-file-map"><code>${escapeHtml(change.source_path === "." ? titleFor(change) : change.source_path)}</code><i data-lucide="arrow-right" aria-hidden="true"></i>${targetPath ? `<code>${escapeHtml(targetPath)}</code>` : '<span>目标文件将在预览中生成</span>'}</div></header>`;
+  if (!plan) return `<section class="review-content">${header}<div class="review-body"><p class="review-muted">点击「生成发布预览」，查看本次所选内容的文件差异，再确认发布。</p></div></section>`;
   const articles = diffs.map((diff) => {
     const rendered = renderDiffPatch(diff.patch);
     return `<article class="review-diff-article"><div class="review-diff-toolbar"><h2>文件差异</h2><span>${rendered.stats}</span></div>${rendered.html}</article>`;
   }).join("");
-  return `<section class="review-content">${header}<div class="review-body">${articles || '<p class="review-muted">此项没有可显示的目标文件差异。</p>'}</div></section>`;
+  const warnings = (plan.warnings?.[change.id] ?? []).map((warning) => `<p class="review-muted" role="note">${escapeHtml(warning)}</p>`).join("");
+  return `<section class="review-content">${header}<div class="review-body">${warnings}${articles || '<p class="review-muted">此项没有可显示的目标文件差异。</p>'}</div></section>`;
 }
 
 export function renderPublishDialog(plan: ReleasePlan, target: ConnectedTarget): string {
@@ -180,9 +182,10 @@ export function renderChangeReview(state: ReviewState, query = ""): string {
   const titleId = state.status === "ready" ? "review-ready-title" : state.status === "previewing" ? "review-previewing-title" : "review-preview-title";
   const title = state.status === "preview" ? "发布预览" : "发布评审";
   const remaining = state.selectedChanges.filter((change) => !viewedIds(state).includes(change.id) && change.id !== state.activeChangeId).length;
+  const previewing = state.status === "previewing";
   const footer = state.status === "preview"
-    ? `<footer class="review-actions"><span>${state.plan.diffs.length} 个目标文件</span><button type="button" class="secondary-button" data-action="return-to-review">返回评审</button><button type="button" class="review-primary-button" data-action="open-publish-dialog">确认发布</button></footer>${renderPublishDialog(state.plan, state.target)}`
-    : `<footer class="review-actions"><span>${remaining ? `还剩 ${remaining} 项待查看` : "已查看本次全部变更"}</span>${renderReviewNavigation(state, state.status === "previewing")}${state.status === "previewing" ? '<p class="review-operation" role="status" aria-live="polite">正在生成发布预览…</p>' : ""}</footer>`;
+    ? `<footer class="review-actions"><span>${state.plan.diffs.length} 个目标文件</span>${renderReviewNavigation(state)}<button type="button" class="secondary-button" data-action="return-to-review">返回评审</button><button type="button" class="review-primary-button" data-action="open-publish-dialog">确认发布</button></footer>${renderPublishDialog(state.plan, state.target)}`
+    : `<footer class="review-actions"><span>${remaining ? `还剩 ${remaining} 项待查看` : "已查看本次全部变更"}</span>${renderReviewNavigation(state, previewing)}<button type="button" class="review-primary-button" data-action="preview-release"${previewing ? ' disabled aria-busy="true"' : ""}>${previewing ? "正在生成预览…" : "生成发布预览"}</button></footer>`;
   return `<section class="review-page" aria-labelledby="${titleId}"><header class="review-header"><button type="button" class="back-button" data-action="back-to-changes" aria-label="返回变更" title="返回变更"><i data-lucide="arrow-left" aria-hidden="true"></i></button><div><p class="review-crumb">${escapeHtml(state.scope.scope.name)} · 本次选择 ${state.selectedChanges.length} 项</p><h1 id="${titleId}">${title}</h1></div>${renderReviewPosition(state)}</header><div class="review-layout">${renderSequence(state, query)}<section class="review-pane">${renderReviewContent(activeFrom(state), state.status === "preview" ? state.plan : undefined)}</section></div>${footer}</section>`;
 }
 
@@ -198,7 +201,7 @@ export function mountChangeReview(root: HTMLElement, api: ReviewApi = { listScop
   let disposed = false;
   let publishDialogSession: { dialog: HTMLDialogElement; opener: HTMLElement; nativeModal: boolean } | undefined;
   const render = () => { root.innerHTML = renderChangeReview(state, query); onRendered(); };
-  const backContext = () => ({ scopeId: reviewScope?.scope.id ?? context.scopeId, selectedChangeIds: reviewChanges.length ? reviewChanges.map((change) => change.id) : context.selectedChangeIds });
+  const backContext = () => ({ scopeId: reviewScope?.scope.id ?? context.scopeId, selectedChangeIds: context.previousSelectedChangeIds ?? context.selectedChangeIds });
   const discardPreview = (batchId = previewBatchId) => {
     if (!batchId || discardedPreviewBatchIds.has(batchId)) return;
     discardedPreviewBatchIds.add(batchId);
@@ -264,7 +267,7 @@ export function mountChangeReview(root: HTMLElement, api: ReviewApi = { listScop
     const element = (event.target as HTMLElement).closest<HTMLElement>("[data-action]"); const action = element?.dataset.action;
     if (action === "back-to-changes") { navigation.backToChanges(backContext()); return; }
     if (action === "open-sources") { navigation.openSources(); return; }
-    if (action === "retry-preview" || action === "preview-release") { startPreview(); return; }
+    if ((action === "retry-preview" && state.status === "error") || (action === "preview-release" && state.status === "ready")) { startPreview(); return; }
     const selected = state.status === "ready" || state.status === "previewing" || state.status === "preview" ? state : undefined;
     if (action === "select-review-change" && selected && element?.dataset.changeId && selected.selectedChanges.some((change) => change.id === element.dataset.changeId)) { const activeChangeId = element.dataset.changeId; state = { ...selected, activeChangeId, viewedChangeIds: [...new Set([...viewedIds(selected), activeChangeId])] }; render(); return; }
     if ((action === "previous-review-change" || action === "next-review-change") && selected && state.status !== "previewing") { const index = selected.selectedChanges.findIndex((change) => change.id === selected.activeChangeId); const next = selected.selectedChanges[index + (action === "previous-review-change" ? -1 : 1)]; if (next) { state = { ...selected, activeChangeId: next.id, viewedChangeIds: [...new Set([...viewedIds(selected), next.id])] }; render(); } return; }

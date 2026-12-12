@@ -34,6 +34,7 @@ pub fn execute(
     publications: &PublicationRepository,
     target: Target,
     input: PublishReleaseInput,
+    auth: &crate::providers::feishu::auth::FeishuAuth,
 ) -> AppResult<Publication> {
     let batch = ledger
         .load_batch(&input.batch_id)
@@ -93,12 +94,9 @@ pub fn execute(
             "Selected source content changed after preview",
         ));
     }
-    let live_selected = selected
-        .iter()
-        .filter(|change| !matches!(change.kind, crate::changes::change::ChangeKind::Deleted))
-        .cloned()
-        .collect::<Vec<_>>();
-    let mut files = preview_release::build_file_set(&source.path, &target, &live_selected)?;
+    let mut files =
+        crate::sources::publishing::SourceFiles::load(&source, &target, &selected, auth)?
+            .combined()?;
     let operations = ledger
         .load_operations(&batch.id)
         .map_err(|_| AppError::new("storage_error", "Release operations could not be loaded"))?;
@@ -327,6 +325,7 @@ mod tests {
                 target: target.clone(),
                 change_ids: vec!["change".into()],
             },
+            &Default::default(),
         )
         .unwrap();
         let publication = execute(
@@ -339,6 +338,7 @@ mod tests {
             PublishReleaseInput {
                 batch_id: plan.batch.id,
             },
+            &Default::default(),
         )
         .unwrap();
 
@@ -382,6 +382,7 @@ mod tests {
             &snapshots,
             &changes,
             "scope".into(),
+            &Default::default(),
         )
         .unwrap();
         assert_eq!(rescanned.changes.len(), 1);
@@ -447,6 +448,7 @@ mod tests {
             PublishReleaseInput {
                 batch_id: "missing".into(),
             },
+            &Default::default(),
         )
         .unwrap_err();
 

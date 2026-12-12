@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mountChangeReview, renderChangeReview, renderPublishDialog, type ReviewState } from "./review";
 import type { Change, ConnectedTarget, Publication, ReleasePlan, ScopeSummary } from "../../contracts";
 
@@ -105,6 +105,31 @@ describe("focused change review", () => {
     expect(root.innerHTML).toContain('data-change-id="a"');
     expect(root.innerHTML).not.toContain('data-change-id="b"');
     expect(discarded).toEqual(["persisted-batch"]);
+  });
+
+  it("previews the single reviewed document and restores the earlier batch selection on return", async () => {
+    const root = new ReviewDomRoot();
+    const preview = plan("single-batch");
+    const previewRelease = vi.fn().mockResolvedValue({ ...preview, batch: { ...preview.batch, change_ids: ["a"] } });
+    const backToChanges = vi.fn();
+    mountChangeReview(root as unknown as HTMLElement, {
+      listScopes: async () => [scope],
+      listChanges: async () => [change("updated", "a"), change("updated", "b")],
+      listTargets: async () => [target],
+      previewRelease,
+    }, {
+      scopeId: scope.scope.id,
+      selectedChangeIds: ["a"],
+      activeChangeId: "a",
+      previousSelectedChangeIds: ["a", "b"],
+    }, { backToChanges, openSources: () => undefined });
+
+    await flushDomUpdates();
+    root.clickAction("preview-release");
+    await flushDomUpdates();
+    expect(previewRelease).toHaveBeenCalledExactlyOnceWith({ scope_id: scope.scope.id, change_ids: ["a"] });
+    root.clickAction("back-to-changes");
+    expect(backToChanges).toHaveBeenCalledWith({ scopeId: scope.scope.id, selectedChangeIds: ["a", "b"] });
   });
 
   it("does not let another scope's preview replace the clicked change", async () => {
@@ -215,13 +240,35 @@ describe("focused change review", () => {
     expect(discarded).toEqual(["batch-publish-failed"]);
   });
 
-  it("uses icon-only previous and next controls and turns the final next action into preview", () => {
+  it("keeps the batch preview available independently of previous and next navigation", () => {
     const first = renderChangeReview(reviewState([change("added", "a"), change("updated", "b")], "a"));
     const last = renderChangeReview(reviewState([change("added", "a"), change("updated", "b")], "b"));
     expect(first).toContain('data-action="previous-review-change" disabled aria-label="查看上一项" title="查看上一项"');
     expect(first).toContain('data-lucide="chevron-right"');
     expect(last).toContain('data-action="preview-release"');
-    expect(last).not.toContain('data-action="next-review-change"');
+    expect(first).toContain('data-action="preview-release"');
+    expect(last).toContain('data-action="next-review-change" disabled');
+  });
+
+  it("previews both selected documents from the first item before offering publication", async () => {
+    const root = new ReviewDomRoot();
+    const requested: string[][] = [];
+    mountChangeReview(root as unknown as HTMLElement, {
+      listScopes: async () => [scope],
+      listChanges: async () => [change("added", "a"), change("added", "b")],
+      listTargets: async () => [target],
+      previewRelease: async ({ change_ids }) => { requested.push(change_ids); return plan("batch-1"); },
+    }, { scopeId: scope.scope.id, selectedChangeIds: ["a", "b"], activeChangeId: "a" }, { backToChanges: () => undefined, openSources: () => undefined });
+
+    await flushDomUpdates();
+    expect(root.innerHTML).not.toContain('data-action="open-publish-dialog"');
+    root.clickAction("preview-release");
+    await flushDomUpdates();
+
+    expect(requested).toEqual([["a", "b"]]);
+    expect(root.innerHTML).toContain('data-action="open-publish-dialog"');
+    root.clickAction("next-review-change");
+    expect(root.innerHTML).toContain('data-change-id="b" aria-current="true"');
   });
 
   it("renders an inline source-to-target mapping and hides unified patch metadata", () => {

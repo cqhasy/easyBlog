@@ -346,7 +346,8 @@ describe("sources feature", () => {
     expect(html).toContain("Posts");
     expect(html).toContain("owner/blog");
     expect(html).toContain("同步状态");
-    expect(html).toContain("编辑来源");
+    expect(html).toContain("编辑同步范围");
+    expect(html).toContain("新建范围");
     expect(html).toContain('data-scope-id="scope-1"');
   });
 
@@ -524,8 +525,8 @@ describe("sources feature", () => {
     }, { openSourceEditor, openTargetEditor });
 
     await flushDomUpdates();
-    root.clickAction("edit-source", { sourceId: source.id });
-    expect(openSourceEditor).toHaveBeenCalledWith(source.id, undefined);
+    root.clickAction("edit-source", { sourceId: source.id, scopeId: summary.scope.id });
+    expect(openSourceEditor).toHaveBeenCalledWith(source.id, summary.scope.id);
 
     root.clickAction("select-category", { category: "targets" });
     root.clickAction("edit-target", { targetId: target.id });

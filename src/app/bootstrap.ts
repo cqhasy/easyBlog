@@ -7,7 +7,7 @@ import { mountDashboard } from "../features/dashboard";
 import { mountChanges } from "../features/changes";
 import { mountChangeReview } from "../features/changes/review";
 import { mountHistory } from "../features/history";
-import { renderSettings } from "../features/settings";
+import { mountSettings } from "../features/settings";
 import { mountSources } from "../features/sources";
 import { mountSourceEditor, mountTargetEditor } from "../features/sources/editor";
 import { hydrateIcons } from "./icons";
@@ -130,7 +130,7 @@ export function createAppController(
           viewState.navigate({ page: "dashboard" });
           render();
         },
-      }, { scopeId: view.scopeId }, hydrateIcons);
+      }, { scopeId: view.scopeId, selectedChangeIds: view.selectedChangeIds }, hydrateIcons);
       return;
     }
     if (view.page === "review") {
@@ -193,7 +193,7 @@ export function createAppController(
       return;
     }
     if (view.page === "settings") {
-      content.innerHTML = renderSettings();
+      mountSettings(content, isCurrentPage);
       return;
     }
     content.innerHTML = renderAccount(authorization, startupState.kind === "authorizing");

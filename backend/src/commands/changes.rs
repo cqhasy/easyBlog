@@ -5,14 +5,19 @@ use crate::shared::errors::{AppError, AppResult};
 use tauri::State;
 
 #[tauri::command]
-pub fn scan_scope(state: State<'_, AppState>, scope_id: String) -> AppResult<ChangeSet> {
-    actions::scan_scope::execute(
-        &state.sources,
-        &state.scopes,
-        &state.snapshots,
-        &state.changes,
-        scope_id,
-    )
+pub async fn scan_scope(state: State<'_, AppState>, scope_id: String) -> AppResult<ChangeSet> {
+    let (sources, scopes, snapshots, changes, auth) = (
+        state.sources.clone(),
+        state.scopes.clone(),
+        state.snapshots.clone(),
+        state.changes.clone(),
+        state.feishu.clone(),
+    );
+    tauri::async_runtime::spawn_blocking(move || {
+        actions::scan_scope::execute(&sources, &scopes, &snapshots, &changes, scope_id, &auth)
+    })
+    .await
+    .map_err(|_| AppError::new("scan_task_failed", "无法完成同步检查，请重试。"))?
 }
 
 #[tauri::command]

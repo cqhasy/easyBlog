@@ -450,6 +450,27 @@ button:active { transform: translateY(1px); }
 .settings-list dt, .settings-rows dt, .account-identity dt, .account-rows dt { color: var(--muted); font-size: 12px; }
 .settings-list dd, .settings-rows dd, .account-identity dd, .account-rows dd { font-size: 13px; font-weight: 650; margin: 0; overflow-wrap: anywhere; }
 
+.settings-feishu-summary { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 12px; justify-content: space-between; }
+.settings-feishu-summary button { font-size: 12px; }
+.settings-feishu-form { border: 1px solid var(--border); border-radius: 8px; display: grid; gap: 14px; padding: 18px; }
+.settings-feishu-form h2 { font-size: 16px; margin: 0; }
+.settings-feishu-form button { justify-self: start; }
+.settings-feishu-form code { overflow-wrap: anywhere; }
+
+.feishu-setup { align-items: start; display: grid; gap: 10px; justify-items: start; min-width: 0; }
+.feishu-setup ol { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 0; padding-inline-start: 18px; }
+.feishu-setup summary { cursor: pointer; font-size: 12px; }
+.feishu-setup-permissions { display: grid; gap: 10px; justify-items: start; min-width: 0; width: 100%; }
+.feishu-setup-permissions details { max-width: 100%; }
+.feishu-setup-permissions pre { background: var(--surface-muted); border-radius: var(--control-radius); font-size: 12px; margin: 8px 0 0; overflow: auto; padding: 10px; user-select: text; }
+.feishu-setup-address { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 12px; min-width: 0; }
+.feishu-setup-address code { font-size: 12px; overflow-wrap: anywhere; user-select: text; }
+.feishu-setup button { font-size: 12px; }
+.feishu-setup [data-feishu-setup-status]:empty { margin-block-start: -10px; }
+
+.feishu-option { align-items: center; display: flex; gap: 8px; }
+.feishu-option input:is([type="radio"], [type="checkbox"]) { accent-color: var(--accent); appearance: auto; flex: none; margin: 0; min-height: auto; padding: 0; width: auto; }
+
 /* workbench */
 .workbench-page { margin: 0 auto; max-width: 980px; padding: 44px 38px 72px; }
 .workbench-header { border-bottom: 1px solid var(--border); margin-bottom: 28px; padding-bottom: 20px; }
@@ -595,7 +616,7 @@ button:active { transform: translateY(1px); }
 .review-diff-row-addition .review-diff-number { border-color: #d4e8d6; color: #237143; }
 .review-diff-row-deletion { background: #fcedeb; color: #9c2c25; }
 .review-diff-row-deletion .review-diff-number { border-color: #efd5d1; color: #a53c34; }
-.review-actions { align-items: center; border-top: 1px solid var(--border); display: flex; gap: 8px; justify-content: flex-end; min-height: 60px; padding: 10px 28px; }
+.review-actions { align-items: center; flex-wrap: wrap; border-top: 1px solid var(--border); display: flex; gap: 8px; justify-content: flex-end; min-height: 60px; padding: 10px 28px; }
 .review-actions > span { color: var(--muted); font-size: 12px; margin-right: auto; }
 .review-step-actions { display: flex; gap: 7px; }
 .review-step-button { height: 36px; min-height: 36px; padding: 0; width: 36px; }
@@ -751,6 +772,8 @@ dialog.resource-action-dialog {
   box-shadow: 0 20px 54px #18181b33;
   color: var(--text);
   max-width: min(500px, calc(100vw - 36px));
+  max-height: calc(100vh - 36px);
+  overflow: auto;
   overscroll-behavior: contain;
   padding: 0;
   width: 100%;

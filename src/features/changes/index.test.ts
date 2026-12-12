@@ -26,12 +26,12 @@ class ChangesDomRoot {
     }
   }
 
-  clickAction(action: string): void {
-    expect(this.innerHTML).toContain(`data-action="${action}"`);
+  clickAction(action: string, changeId?: string): void {
+    expect(this.innerHTML).toContain(`data-action="${action}"${changeId ? ` data-change-id="${changeId}"` : ""}`);
     this.clickHandler?.({
       target: {
         closest: <T extends HTMLElement>(selector: string): T | null =>
-          selector === "[data-action]" ? { dataset: { action } } as unknown as T : null,
+          selector === "[data-action]" ? { dataset: { action, changeId } } as unknown as T : null,
       },
     } as unknown as MouseEvent);
   }
@@ -104,7 +104,7 @@ describe("changes workspace", () => {
     const html = renderChanges({ status: "ready", scope, changes: [change("blocked"), change("added")], scannedAt: "2026-09-02T00:00:00Z" }, new Set(["added"]));
     expect(html).toContain("需要处理");
     expect(html).toContain("无法解析内容");
-    expect(html).toContain("进入评审</button>");
+    expect(html).toContain("评审所选</button>");
     expect(html).toContain('data-action="open-review"');
     expect(html).not.toContain('data-action="preview"');
   });
@@ -230,6 +230,68 @@ describe("changes workspace", () => {
       scopeId: "scope-1",
       selectedChangeIds: ["b", "a"],
       activeChangeId: "b",
+    });
+  });
+
+  it("opens only the parent document from its row even with the entire Feishu scope selected", async () => {
+    const wikiScope: ScopeSummary = {
+      ...scope,
+      scope: { ...scope.scope, selections: [{ node: { kind: "feishu_wiki_node", value: "." }, recursive: true, display_name: "test" }] },
+    };
+    const parent = { ...change("updated", "test"), source_path: ".", source_identity: "feishu.docx:parent-token" };
+    const child = { ...change("updated", "ajgiga"), source_path: "child-token", source_identity: "feishu.docx:child-token" };
+    const root = new ChangesDomRoot();
+    const openReview = vi.fn();
+    mountChanges(root as unknown as HTMLElement, {
+      listScopes: async () => [wikiScope],
+      listChanges: async () => [parent, child],
+      scanScope: async () => ({ changes: [parent, child], scanned_at: "now" }),
+    }, {
+      openReview,
+      openSources: () => undefined,
+      backToDashboard: () => undefined,
+    });
+
+    await flushDomUpdates();
+    expect(root.innerHTML).toContain("已选择 0 项");
+    expect(root.innerHTML).toContain("<strong>ajgiga</strong>");
+    root.clickAction("open-single-review", "test");
+    expect(openReview).toHaveBeenLastCalledWith({
+      scopeId: scope.scope.id,
+      selectedChangeIds: ["test"],
+      activeChangeId: "test",
+      previousSelectedChangeIds: [],
+    });
+
+    class TestSelectElement {}
+    class TestInputElement {
+      dataset = { changeId: "" };
+      checked = true;
+    }
+    vi.stubGlobal("HTMLSelectElement", TestSelectElement);
+    vi.stubGlobal("HTMLInputElement", TestInputElement);
+    try {
+      for (const changeId of ["test", "ajgiga"]) {
+        const input = new TestInputElement();
+        input.dataset.changeId = changeId;
+        root.changeTreeSelection(input as unknown as HTMLInputElement);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    root.clickAction("open-single-review", "test");
+    expect(openReview).toHaveBeenLastCalledWith({
+      scopeId: scope.scope.id,
+      selectedChangeIds: ["test"],
+      activeChangeId: "test",
+      previousSelectedChangeIds: ["test", "ajgiga"],
+    });
+    root.clickAction("open-review");
+    expect(openReview).toHaveBeenLastCalledWith({
+      scopeId: scope.scope.id,
+      selectedChangeIds: ["test", "ajgiga"],
+      activeChangeId: "test",
     });
   });
 

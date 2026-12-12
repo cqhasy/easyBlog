@@ -19,6 +19,7 @@ pub fn execute(
     snapshots: &SnapshotRepository,
     changes: &ChangeRepository,
     scope_id: String,
+    auth: &crate::providers::feishu::auth::FeishuAuth,
 ) -> AppResult<crate::changes::change_set::ChangeSet> {
     let scope = scopes
         .get(&scope_id)
@@ -34,57 +35,100 @@ pub fn execute(
         .get(&scope.source_id)
         .map_err(|_| AppError::new("storage_error", "Source could not be loaded"))?
         .ok_or_else(|| AppError::new("source_not_found", "Source no longer exists"))?;
-    if source.r#type != "local_directory" {
-        return Err(AppError::new(
-            "unsupported_source",
-            "This source type cannot be scanned yet",
-        ));
-    }
     let previous = snapshots
         .list(&scope.id)
         .map_err(|_| AppError::new("storage_error", "Snapshots could not be loaded"))?;
-    let reader = LocalReader::new(&source.path)
-        .map_err(|_| AppError::new("not_readable", "Source directory cannot be read"))?;
     let observed_at = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true);
     let mut current = Vec::new();
     let mut blocked = Vec::new();
-    for file in reader
-        .list_markdown()
-        .map_err(|_| AppError::new("not_readable", "Source directory cannot be scanned"))?
-    {
-        if !scan::includes(&scope, &file.relative_path) {
-            continue;
-        }
-        let identity = identity::local_source_identity(&file.relative_path);
-        match normalize_local_markdown(identity.clone(), &file.content) {
-            Ok(article) => current.push(Snapshot {
-                scope_id: scope.id.clone(),
-                source_identity: identity,
-                source_path: identity::local_source_identity(&file.relative_path),
-                title: article.title.clone(),
-                fingerprint: fingerprint::for_article(&article),
-                observed_at: observed_at.clone(),
-            }),
-            Err(_) => {
-                if let Some(previous) = previous
-                    .iter()
-                    .find(|snapshot| snapshot.source_identity == identity)
-                {
-                    current.push(previous.clone());
-                }
-                blocked.push(Change {
-                    id: format!("{}:{}:blocked", scope.id, identity),
-                    scope_id: scope.id.clone(),
-                    kind: ChangeKind::Blocked,
-                    source_identity: identity.clone(),
-                    source_path: identity,
-                    previous_path: None,
-                    title: None,
-                    selected: false,
-                    blocked_reason: Some("Markdown content could not be normalized".into()),
-                    snapshot: None,
-                });
+    if source.r#type == "local_directory" {
+        let reader = LocalReader::new(&source.path)
+            .map_err(|_| AppError::new("not_readable", "Source directory cannot be read"))?;
+        for file in reader
+            .list_markdown()
+            .map_err(|_| AppError::new("not_readable", "Source directory cannot be scanned"))?
+        {
+            if !scan::includes(&scope, &file.relative_path) {
+                continue;
             }
+            let identity = identity::local_source_identity(&file.relative_path);
+            match normalize_local_markdown(identity.clone(), &file.content) {
+                Ok(article) => current.push(Snapshot {
+                    scope_id: scope.id.clone(),
+                    source_identity: identity,
+                    source_path: identity::local_source_identity(&file.relative_path),
+                    title: article.title.clone(),
+                    fingerprint: fingerprint::for_article(&article),
+                    observed_at: observed_at.clone(),
+                }),
+                Err(_) => {
+                    if let Some(previous) = previous
+                        .iter()
+                        .find(|snapshot| snapshot.source_identity == identity)
+                    {
+                        current.push(previous.clone());
+                    }
+                    blocked.push(Change {
+                        id: format!("{}:{}:blocked", scope.id, identity),
+                        scope_id: scope.id.clone(),
+                        kind: ChangeKind::Blocked,
+                        source_identity: identity.clone(),
+                        source_path: identity,
+                        previous_path: None,
+                        title: None,
+                        selected: false,
+                        blocked_reason: Some("Markdown content could not be normalized".into()),
+                        snapshot: None,
+                    });
+                }
+            }
+        }
+    } else {
+        use crate::providers::feishu::{FeishuClient, FeishuSource};
+        let link = FeishuSource::parse(&source.path)?;
+        let client = FeishuClient::new(auth)?;
+        let items = crate::sources::feishu::documents(&client, &link, &scope)?;
+        let mut seen = std::collections::HashSet::new();
+        for item in items {
+            seen.insert(item.identity.clone());
+            match client.article(&item.token, &item.identity) {
+                Ok(article) => current.push(Snapshot {
+                    scope_id: scope.id.clone(),
+                    source_identity: item.identity,
+                    source_path: item.path,
+                    title: article.title.clone(),
+                    fingerprint: fingerprint::for_article(&article),
+                    observed_at: observed_at.clone(),
+                }),
+                Err(error) if error.code == "feishu_document_deleted" => {}
+                Err(error) => {
+                    let before = previous
+                        .iter()
+                        .find(|snapshot| snapshot.source_identity == item.identity);
+                    current.extend(before.cloned());
+                    blocked.push(blocked_feishu(
+                        &scope.id,
+                        item.identity,
+                        item.path,
+                        before.and_then(|snapshot| snapshot.title.clone()),
+                        error.message,
+                    ));
+                }
+            }
+        }
+        for before in previous
+            .iter()
+            .filter(|snapshot| !seen.contains(&snapshot.source_identity))
+        {
+            // Feishu's node listing may silently omit nodes the user can no longer view.
+            current.push(before.clone());
+            blocked.push(blocked_feishu(
+                &scope.id,
+                before.source_identity.clone(),
+                before.source_path.clone(),
+                before.title.clone(),
+                "此文档已不在飞书返回的范围中。请确认它是否移动，或是否仍有访问权限。".into(),
+            ));
         }
     }
     let mut detected = compare::compare(&scope.id, &previous, &current);
@@ -105,6 +149,27 @@ pub fn execute(
         scanned_at: observed_at,
         changes: detected,
     })
+}
+
+fn blocked_feishu(
+    scope_id: &str,
+    source_identity: String,
+    source_path: String,
+    title: Option<String>,
+    reason: String,
+) -> Change {
+    Change {
+        id: format!("{scope_id}:{source_identity}:blocked"),
+        scope_id: scope_id.into(),
+        kind: ChangeKind::Blocked,
+        source_identity,
+        source_path,
+        previous_path: None,
+        title,
+        selected: false,
+        blocked_reason: Some(reason),
+        snapshot: None,
+    }
 }
 
 #[cfg(test)]
@@ -173,23 +238,55 @@ mod tests {
 
         let article_path = content.join("post.md");
         fs::write(&article_path, "# First\n").unwrap();
-        let first = execute(&sources, &scopes, &snapshots, &changes, scope.id.clone()).unwrap();
+        let first = execute(
+            &sources,
+            &scopes,
+            &snapshots,
+            &changes,
+            scope.id.clone(),
+            &Default::default(),
+        )
+        .unwrap();
         assert_eq!(first.changes.len(), 1);
         assert_eq!(first.changes[0].kind, ChangeKind::Added);
         assert!(first.changes[0].selected);
 
-        let repeated = execute(&sources, &scopes, &snapshots, &changes, scope.id.clone()).unwrap();
+        let repeated = execute(
+            &sources,
+            &scopes,
+            &snapshots,
+            &changes,
+            scope.id.clone(),
+            &Default::default(),
+        )
+        .unwrap();
         assert_eq!(repeated.changes.len(), 1);
         assert_eq!(repeated.changes[0].kind, ChangeKind::Added);
         assert!(repeated.changes[0].selected);
 
         fs::write(&article_path, "# Revised\n").unwrap();
-        let second = execute(&sources, &scopes, &snapshots, &changes, scope.id.clone()).unwrap();
+        let second = execute(
+            &sources,
+            &scopes,
+            &snapshots,
+            &changes,
+            scope.id.clone(),
+            &Default::default(),
+        )
+        .unwrap();
         assert_eq!(second.changes[0].kind, ChangeKind::Added);
         assert_eq!(changes.list(&scope.id).unwrap()[0].kind, ChangeKind::Added);
 
         fs::remove_file(article_path).unwrap();
-        let third = execute(&sources, &scopes, &snapshots, &changes, scope.id.clone()).unwrap();
+        let third = execute(
+            &sources,
+            &scopes,
+            &snapshots,
+            &changes,
+            scope.id.clone(),
+            &Default::default(),
+        )
+        .unwrap();
         assert!(third.changes.is_empty());
         assert!(snapshots.list(&scope.id).unwrap().is_empty());
 
@@ -245,7 +342,15 @@ mod tests {
 
         let article_path = content.join("post.md");
         fs::write(&article_path, "# First\n").unwrap();
-        execute(&sources, &scopes, &snapshots, &changes, scope.id.clone()).unwrap();
+        execute(
+            &sources,
+            &scopes,
+            &snapshots,
+            &changes,
+            scope.id.clone(),
+            &Default::default(),
+        )
+        .unwrap();
         assert!(snapshots.list(&scope.id).unwrap().is_empty());
 
         fs::write(
@@ -253,7 +358,15 @@ mod tests {
             "---\ntitle: one\ntitle: two\n---\n# Broken\n",
         )
         .unwrap();
-        let result = execute(&sources, &scopes, &snapshots, &changes, scope.id.clone()).unwrap();
+        let result = execute(
+            &sources,
+            &scopes,
+            &snapshots,
+            &changes,
+            scope.id.clone(),
+            &Default::default(),
+        )
+        .unwrap();
 
         assert_eq!(result.changes.len(), 1);
         assert_eq!(result.changes[0].kind, ChangeKind::Blocked);
@@ -332,8 +445,24 @@ mod tests {
             .unwrap();
 
         fs::write(&article_path, "# Revised\n").unwrap();
-        let first = execute(&sources, &scopes, &snapshots, &changes, scope.id.clone()).unwrap();
-        let repeated = execute(&sources, &scopes, &snapshots, &changes, scope.id.clone()).unwrap();
+        let first = execute(
+            &sources,
+            &scopes,
+            &snapshots,
+            &changes,
+            scope.id.clone(),
+            &Default::default(),
+        )
+        .unwrap();
+        let repeated = execute(
+            &sources,
+            &scopes,
+            &snapshots,
+            &changes,
+            scope.id.clone(),
+            &Default::default(),
+        )
+        .unwrap();
 
         assert_eq!(first.changes[0].kind, ChangeKind::Updated);
         assert_eq!(repeated.changes[0].kind, ChangeKind::Updated);
