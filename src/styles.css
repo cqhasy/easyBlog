@@ -18,6 +18,7 @@
   --surface-raised: #fcfaf6;
   --surface-muted: #f1ede5;
   --surface-sunk: #e8e2d7;
+  --surface-wash: #dcd4c6;
   --paper: #f8f5f0;
 
   --text: #2c2c2c;
@@ -50,8 +51,10 @@
   --focus-ring: rgba(59, 91, 120, .28);
   --scrim: rgba(28, 26, 24, .38);
 
-  --card-paint: var(--surface-raised);
+  --card-paint: transparent;
   --card-ink: var(--ink-line);
+  --ink-stain: var(--surface-wash);
+  --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='g' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .2  0 0 0 0 .18  0 0 0 0 .15  .2 0 0 0 -.06'/%3E%3C/filter%3E%3Cfilter id='f' x='0' y='0'%3E%3CfeTurbulence type='turbulence' baseFrequency='.006 .05' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .2  0 0 0 0 .18  0 0 0 0 .15  0 0 0 -.5 .08'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23g)'/%3E%3Crect width='240' height='240' filter='url(%23f)'/%3E%3C/svg%3E");
 
   --font-body: "Avenir Next", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
   --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", Georgia, serif;
@@ -199,7 +202,7 @@ button > svg.ink-stroke { height: 100%; width: 100%; }
 /* Empty states and the start screen show what the app does (a manuscript
    becoming a commit) instead of explaining it. */
 .ink-illustration { display: block; flex: 0 0 auto; height: auto; max-width: 100%; width: 200px; }
-.ink-ill-wash { fill: var(--surface-sunk); opacity: .7; }
+.ink-ill-wash { fill: var(--surface-sunk); }
 .ink-ill-paper { fill: var(--surface-raised); }
 .ink-ill-ink { fill: var(--text-soft); }
 .ink-ill-pale { fill: var(--muted); opacity: .65; }
@@ -210,6 +213,7 @@ button > svg.ink-stroke { height: 100%; width: 100%; }
 /* Brush strokes sit behind the content of the element they belong to. */
 .ink-stroke { height: 100%; inset: 0; overflow: visible; pointer-events: none; position: absolute; width: 100%; z-index: -1; }
 .ink-stroke path { fill: var(--ink-fill); transition: fill .18s ease; }
+.ink-stroke .ink-stain { fill: var(--ink-stain); }
 :where([data-ink]) { isolation: isolate; position: relative; }
 :where([data-ink="frame"]) { --ink-fill: var(--card-ink); background: var(--card-paint); }
 :where([data-ink="dab"], [data-ink="blot"]) { --ink-fill: var(--wash, var(--surface-sunk)); }
@@ -261,8 +265,8 @@ button > svg.ink-stroke { height: 100%; width: 100%; }
 .app-nav-button svg { height: 18px; width: 18px; }
 .app-nav-button[aria-current="page"], .resource-tabs button[aria-selected="true"], .review-sequence button[aria-current="true"] {
   --ink-shape: dab;
-  --btn-ink: var(--surface-sunk);
-  --btn-ink-hover: var(--surface-sunk);
+  --btn-ink: var(--surface-wash);
+  --btn-ink-hover: var(--surface-wash);
   --btn-bg-hover: transparent;
   --btn-fg: var(--text);
   --btn-fg-hover: var(--text);
@@ -290,7 +294,7 @@ button > svg.ink-stroke { height: 100%; width: 100%; }
   z-index: 1;
 }
 .app-sheet {
-  background: var(--paper);
+  background: var(--paper-grain), var(--paper);
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   grid-area: 1 / 2;
@@ -329,7 +333,7 @@ button > svg.ink-stroke { height: 100%; width: 100%; }
   padding: 24px;
 }
 .startup-panel, .startup-screen > section {
-  --card-paint: var(--paper);
+  --card-paint: var(--paper-grain), var(--paper);
   border-radius: var(--radius-panel);
   max-width: 440px;
   padding: 40px 42px 38px;
@@ -702,7 +706,7 @@ label.change-tree-main { cursor: pointer; min-height: 40px; }
 
 /* dialogs */
 dialog.resource-action-dialog, dialog[data-publish-dialog], dialog[data-rollback-dialog] {
-  --card-paint: var(--surface-raised);
+  --card-paint: var(--paper-grain), var(--surface-raised);
   background: var(--card-paint);
   border: 0;
   border-radius: var(--radius-panel);

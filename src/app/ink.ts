@@ -1,4 +1,4 @@
-import { seededRandom, stroke } from "./brush";
+import { seededRandom, stain, stroke } from "./brush";
 
 type Point = [number, number];
 type Random = () => number;
@@ -32,7 +32,7 @@ export function renderInkScene(): string {
     + `<filter id="scene-bleed" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".006" numOctaves="3" seed="3" result="warp"/><feDisplacementMap in="SourceGraphic" in2="warp" scale="36" xChannelSelector="R" yChannelSelector="G" result="shape"/><feGaussianBlur in="shape" stdDeviation="14"/></filter>`
     + `<filter id="scene-grain" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">`
     + `<feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="8" result="fine"/>`
-    + `<feColorMatrix in="fine" type="matrix" values="0 0 0 0 .17  0 0 0 0 .17  0 0 0 0 .17  .45 0 0 0 -.19"/>`
+    + `<feColorMatrix in="fine" type="matrix" values="0 0 0 0 .17  0 0 0 0 .17  0 0 0 0 .17  .26 0 0 0 -.1"/>`
     + `</filter></defs>`
     + `<rect width="1600" height="1000" fill="url(#scene-paper-tone)"/>`
     + washes.map((d) => `<path d="${d}" fill="#d9d3c8" opacity=".55" filter="url(#scene-bleed)"/>`).join("")
@@ -106,37 +106,36 @@ function trail(from: Point, control: Point, to: Point, random: Random): string {
   }).join("");
 }
 
-const illustrations: Record<InkIllustration, () => string> = {
+const illustrations: Record<InkIllustration, () => [wash: string, ink: string]> = {
   /* A manuscript travels along an ink trail and lands as a commit. */
   publish: () => {
     const random = seededRandom(71);
-    return `<path class="ink-ill-wash" d="${blobPath(64, 72, 54, random)}"/>`
-      + manuscript(36, 36, random)
+    return [stain(64, 72, 56, 44, random, 5, "ink-ill-wash"), manuscript(36, 36, random)
+
       + trail([100, 68], [132, 44], [176, 64], random)
       + segment([190, 14], [190, 118], random, 2.2)
       + inkLine([[190, 98], [204, 94], [211, 82], [212, 70], [210, 54], [200, 40], [190, 34]], random, 1.8)
       + ring(190, 34, 5, random) + ring(190, 98, 5, random) + ring(211, 70, 4, random)
-      + seal(190, 66, 8, random);
+      + seal(190, 66, 8, random)];
   },
   /* Everything is already published: a manuscript with a check. */
   clear: () => {
     const random = seededRandom(73);
-    return `<path class="ink-ill-wash" d="${blobPath(120, 72, 62, random)}"/>`
-      + manuscript(94, 34, random)
-      + inkLine([[132, 86], [137, 91], [142, 96], [150, 87], [158, 78], [165, 70]], random, 3.4, "ink-ill-check");
+    return [stain(120, 72, 64, 48, random, 5, "ink-ill-wash"), manuscript(94, 34, random)
+      + inkLine([[132, 86], [137, 91], [142, 96], [150, 87], [158, 78], [165, 70]], random, 3.4, "ink-ill-check")];
   },
   /* No releases yet: an empty commit line waiting for its first entry. */
   history: () => {
     const random = seededRandom(79);
-    return `<path class="ink-ill-wash" d="${blobPath(64, 70, 40, random)}"/>`
-      + segment([24, 68], [216, 68], random, 2.2)
+    return [stain(64, 70, 44, 34, random, 5, "ink-ill-wash"), segment([24, 68], [216, 68], random, 2.2)
       + seal(64, 68, 9, random)
-      + ring(124, 68, 5, random, "ink-ill-pale") + ring(180, 68, 5, random, "ink-ill-pale");
+      + ring(124, 68, 5, random, "ink-ill-pale") + ring(180, 68, 5, random, "ink-ill-pale")];
   },
 };
 
 export function renderInkIllustration(kind: InkIllustration): string {
-  return `<svg class="ink-illustration" viewBox="0 0 240 132" aria-hidden="true" focusable="false">${illustrations[kind]()}</svg>`;
+  const [wash, ink] = illustrations[kind]();
+  return `<svg class="ink-illustration" viewBox="0 0 240 132" aria-hidden="true" focusable="false"><g filter="url(#ink-pool)">${wash}</g><g filter="url(#ink-dry)">${ink}</g></svg>`;
 }
 
 export function mountInkLayer(host: HTMLElement): void {

@@ -77,7 +77,7 @@ easyBlog 的核心价值是便捷地把内容发布到 GitHub 博客。界面应
 
 | 角色 | 变量 | 用途 |
 | --- | --- | --- |
-| 纸（宣纸） | `--canvas` `#f1ede4`、`--paper`、`--surface-raised`、`--surface-muted`、`--surface-sunk` | 背景层级：桌面、主纸张、卡片、内嵌区、最深纸面 |
+| 纸（宣纸） | `--canvas` `#f1ede4`、`--paper`、`--surface-raised`、`--surface-muted`、`--surface-sunk`、`--surface-wash` | 背景层级：桌面、主纸张、浮层、内嵌区、最深纸面、淡墨渍（当前项、圆相背后的墨渍） |
 | 墨 | `--text` `#2c2c2c`、`--text-soft`、`--muted`；`--accent`、`--accent-strong` | 文字三级；主按钮的一笔墨 |
 | 墨线 | `--border`（分隔线）、`--ink-faint`（淡墨轮廓）、`--ink-line`（卡片墨框）、`--field-border`（输入框和次按钮） | |
 | 朱砂（印章） | `--seal` `#a8402f`、`--seal-deep`、`--seal-wash` | 只用于小面积标记：标题下的一笔、需要评审的点和计数、最新一次发布 |
@@ -109,13 +109,18 @@ easyBlog 的核心价值是便捷地把内容发布到 GitHub 博客。界面应
 
 ### 笔触组件
 
-所有“手绘”都是真实的毛笔笔触，由 `src/app/brush.ts` 基于 [perfect-freehand](https://github.com/steveruizok/perfect-freehand) 生成：每一笔都有起笔、行笔的轻重变化和收笔的飞白，填充成 SVG 路径。不使用滤镜模拟晕边，也不用伪元素叠颜色。
+所有“手绘”都是程序生成的真实笔触和墨渍，由 `src/app/brush.ts` 输出。做法参考了三类公开资料：GRIS 的制作分享（扫描水彩渍和纸纹，再用 shader 叠纸纹和笔刷边缘）、Tyler Hobbs 的生成式水彩（递归变形多边形并低透明度多层叠加），以及 SVG 水墨滤镜的常见做法（边缘积墨 = 形状减去自身模糊）。我们不用位图，纸纹和墨渍都由噪声生成。
 
-- `mountBrush(根元素)` 监听 DOM 和尺寸变化，在目标元素内最前面插入 `svg.ink-stroke`，尺寸变化时重画；同一元素的笔触由类名和文字决定随机种子，重绘结果稳定。
-- 形状只有八种：`frame`（卡片墨框，沿元素圆角，收尾处略微过笔）、`outline`（胶囊墨框）、`swipe`（一笔浓墨，主按钮）、`dab`（一抹淡墨，标签和当前项）、`blot`（墨团，图标底）、`enso`（圆相，首页概览）、`dot`（墨点，状态）、`underline`（标题下的朱砂一笔）。
-- 哪些元素画什么：卡片、标签、图标底、圆相、墨点和标题写在 `brush.ts` 的 `FIXED_SHAPES` 列表里；按钮在 CSS 里用 `--ink-shape` 声明自己的形状（`none` 表示不画）。新卡片加入该列表即可。
-- 颜色只在 CSS 里定：笔触填充 `--ink-fill`。卡片改 `--card-paint`（纸色）和 `--card-ink`（墨色），标签和图标底改 `--wash`，按钮改 `--btn-ink` / `--btn-ink-hover`。
-- 笔触在元素内容之下，不影响文字清晰度和点击区域。插画里的线条也用同一个 `stroke()` 画。
+- 线条：[perfect-freehand](https://github.com/steveruizok/perfect-freehand) 生成变宽笔触，压感曲线是“起笔重按、行笔起伏、收笔提起”。主按钮、标题下的一笔和圆相的收尾分叉成几根细笔毛（飞白）。
+- 墨框：按画框的笔顺画三笔（左竖、横折、底横），笔与笔之间有搭接，底横越过右下角出头；线条略微偏离盒子边缘，不是闭合的等宽线。
+- 墨渍：同一个变形多边形再各自细变形几次，按低透明度叠 4–5 层，边缘因此是软的、中间更实。
+- 滤镜（`BRUSH_FILTERS`，由 `mountBrush` 挂到页面上一次）：`ink-dry` 用纤维噪声让线条边缘毛糙，再用纸面颗粒在墨里打出干笔空隙；`ink-pool` / `ink-pool-sm` 让墨渍边缘沿纤维晕开，在边缘内侧积出更深的一圈（由慢变噪声控制，有的地方积、有的地方不积），并让墨渍本身带颗粒。小于 28px 高的元素用 `-sm`。
+- 纸纹：`--paper-grain` 是一张可平铺的噪声纸纹，用在主纸张、启动面板和弹窗上；卡片默认不铺底色（`--card-paint: transparent`），直接露出纸面，靠墨框区分。
+- 形状只有八种：`frame`（墨框）、`outline`（胶囊墨框）、`swipe`（一笔浓墨带飞白，主按钮）、`dab`（一抹积边淡墨，标签和当前项）、`blot`（墨渍，图标底）、`enso`（墨渍上的圆相，首页概览）、`dot`（墨点，状态）、`underline`（标题下的朱砂一笔）。
+- 哪些元素画什么：卡片、标签、图标底、圆相、墨点和标题写在 `brush.ts` 的 `FIXED_SHAPES` 列表里；按钮在 CSS 里用 `--ink-shape` 声明形状（`none` 表示不画）。新卡片加入该列表即可。
+- 颜色只在 CSS 里定：线条和墨渍填充 `--ink-fill`，圆相背后的墨渍用 `--ink-stain`。卡片改 `--card-paint` 和 `--card-ink`，标签和图标底改 `--wash`，按钮改 `--btn-ink` / `--btn-ink-hover`。
+- 笔触在元素内容之下，不影响文字清晰度和点击区域。空状态插画用同一套线条、墨渍和滤镜。
+- 不要把这些滤镜用在大面积或会滚动的元素上；目前只作用于笔触本身。
 
 ### 按钮
 
@@ -127,7 +132,7 @@ easyBlog 的核心价值是便捷地把内容发布到 GitHub 博客。界面应
 
 ### 卡片与圆角
 
-- 卡片是一张浅纸（`--card-paint`，默认 `--surface-raised`）加一圈墨框（`frame`，默认 `--ink-line`）。悬停时墨框加深到 `--text`；出错的卡片换成 `--danger-soft` 底和 `--danger-line` 墨框。
+- 卡片默认不铺底色，直接露出带纸纹的主纸张，只靠墨框（`frame`，默认 `--ink-line`）区分；需要盖住下层内容的（吸顶工具栏、菜单、弹窗）才用 `--surface-raised`。悬停时墨框加深到 `--text`；出错的卡片换成 `--danger-soft` 底和 `--danger-line` 墨框。
 - 圆角只有六档：`--radius-small` 8px（代码片段、菜单项、Logo）；`--radius-field` 10px（输入框）；`--radius-item` 12px（列表行、内嵌框、diff）；`--radius-card` 14px（卡片）；`--radius-panel` 18px（主纸张、弹窗、启动面板）；`--radius-pill`（按钮、标签、搜索框）。圆点用 50%。墨框会读取元素的圆角，不需要另配。
 - 卡片内边距 14–26px；同组卡片之间 8–10px。
 
